@@ -1,9 +1,10 @@
-import config from 'virtual:astrosuite-seo/config';
+import config from 'astrosuite-seo:config';
 import { buildRobotsTxt } from '../robots';
 
 export const prerender = true;
 
 export function GET() {
-  const body = buildRobotsTxt({ site: config.site, indexable: config.indexable, ...config.robots });
+  const robots = config.robots === false ? {} : config.robots;
+  const body = buildRobotsTxt({ site: config.url, indexable: config.indexable, ...robots });
   return new Response(body, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 }

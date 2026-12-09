@@ -1,0 +1,49 @@
+import { describe, expect, test } from 'vitest';
+import { resolveConfig } from '../src/config';
+
+const astro = { site: 'https://example.com' };
+
+describe('resolveConfig', () => {
+  test('fills defaults from the Astro config', () => {
+    const cfg = resolveConfig({ site: { name: 'Example' } }, astro, {});
+    expect(cfg).toMatchObject({
+      url: 'https://example.com',
+      indexable: true,
+      site: { name: 'Example', locale: 'en', titleTemplate: '%s | Example' },
+      robots: { disallow: [], sitemap: 'sitemap-index.xml' },
+      sitemap: {},
+      llms: {},
+      linkCheck: { failOnBroken: false },
+      audit: { failOnError: false },
+    });
+  });
+
+  test('turns preview builds into noindex', () => {
+    expect(resolveConfig({ site: { name: 'Example' } }, astro, { VERCEL_ENV: 'preview' }).indexable).toBe(false);
+  });
+
+  test('an explicit indexable option wins over the environment', () => {
+    expect(resolveConfig({ site: { name: 'Example' }, indexable: true }, astro, { VERCEL_ENV: 'preview' }).indexable).toBe(true);
+  });
+
+  test('false turns a feature off', () => {
+    const cfg = resolveConfig({ site: { name: 'Example' }, robots: false, sitemap: false, llms: false, linkCheck: false, audit: false }, astro, {});
+    expect(cfg).toMatchObject({ robots: false, sitemap: false, llms: false, linkCheck: false, audit: false });
+  });
+
+  test('works without an Astro site URL', () => {
+    expect(resolveConfig({ site: { name: 'Example' } }, {}, {}).url).toBeUndefined();
+  });
+
+  test('rejects a missing site name with a readable message', () => {
+    expect(() => resolveConfig({} as never, astro, {})).toThrow(/site/);
+  });
+
+  test('rejects a title template without %s', () => {
+    expect(() => resolveConfig({ site: { name: 'Example', titleTemplate: 'Example' } }, astro, {})).toThrow(/%s/);
+  });
+
+  test('rejects disallow paths that do not start with /', () => {
+    expect(() => resolveConfig({ site: { name: 'Example' }, robots: { disallow: ['admin'] } }, astro, {})).toThrow(/start with \//);
+  });
+});
