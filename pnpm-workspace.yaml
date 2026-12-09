@@ -1,5 +1,8 @@
 packages:
   - packages/*
   - playground
-minimumReleaseAgeExclude:
-  - node-html-parser@9.0.17
+
+# Build scripts allowed to run on install (Astro's bundler and image library).
+allowBuilds:
+  esbuild: true
+  sharp: true
