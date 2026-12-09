@@ -38,6 +38,7 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@astrojs/sitemap": "^3.7.7"
+    "@astrojs/sitemap": "^3.7.7",
+    "node-html-parser": "^9.0.17"
   }
 }

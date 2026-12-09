@@ -50,6 +50,26 @@ describe('astrosuite-seo integration', () => {
     expect(html).not.toContain('<b>x</b>');
   }, 60_000);
 
+  test('writes llms.txt listing indexable pages', async () => {
+    const read = await buildFixture('llms', { indexable: true, llms: { exclude: ['/admin/'] } });
+    const txt = await read('llms.txt');
+    expect(txt).toContain('# Fixture\n');
+    expect(txt).toContain('- [Fixture](https://example.com/)');
+    expect(txt).not.toContain('/admin/');
+  }, 60_000);
+
+  test('fails the build on broken links when failOnBroken is set', async () => {
+    await expect(buildFixture('links', { linkCheck: { failOnBroken: true } })).rejects.toThrow(/1 broken link/);
+  }, 60_000);
+
+  test('fails the build on SEO errors when failOnError is set', async () => {
+    await expect(buildFixture('audit', { linkCheck: false, audit: { failOnError: true } })).rejects.toThrow(/SEO error/);
+  }, 60_000);
+
+  test('only warns by default', async () => {
+    await expect(buildFixture('warn', {})).resolves.toBeTypeOf('function');
+  }, 60_000);
+
   test('writes no robots.txt when robots is false', async () => {
     const read = await buildFixture('off', { robots: false });
     await expect(read('robots.txt')).rejects.toThrow();

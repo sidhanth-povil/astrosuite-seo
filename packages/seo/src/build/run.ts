@@ -1,0 +1,65 @@
+import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { AstroIntegrationLogger } from 'astro';
+import type { ResolvedConfig } from '../config';
+import { auditPages } from './audit';
+import { parsePage, type Page } from './html';
+import { findBrokenLinks } from './links';
+import { buildLlmsTxt } from './llms';
+
+const MAX_LISTED = 20;
+
+async function readSite(dir: URL) {
+  const root = fileURLToPath(dir);
+  const entries = await readdir(root, { recursive: true, withFileTypes: true });
+  const files = new Set<string>();
+  const pages: Page[] = [];
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    const full = join(entry.parentPath, entry.name);
+    const rel = `/${relative(root, full).split(sep).join('/')}`;
+    const path = rel.endsWith('/index.html') ? rel.slice(0, -'index.html'.length) : rel;
+    files.add(path);
+    if (rel.endsWith('.html')) pages.push(parsePage(path, await readFile(full, 'utf8')));
+  }
+  pages.sort((a, b) => a.path.localeCompare(b.path));
+  return { files, pages };
+}
+
+function report(logger: AstroIntegrationLogger, lines: string[]) {
+  lines.slice(0, MAX_LISTED).forEach((line) => logger.warn(line));
+  if (lines.length > MAX_LISTED) logger.warn(`...and ${lines.length - MAX_LISTED} more`);
+}
+
+export async function runBuildChecks(config: ResolvedConfig, dir: URL, base: string, logger: AstroIntegrationLogger) {
+  if (config.llms === false && config.linkCheck === false && config.audit === false) return;
+  const { files, pages } = await readSite(dir);
+  const failures: string[] = [];
+
+  if (config.llms !== false) {
+    if (!config.url) logger.warn('Set `site` in astro.config to generate llms.txt.');
+    else {
+      await writeFile(new URL('llms.txt', dir), buildLlmsTxt({ ...config.site, url: config.url }, pages, config.llms.exclude));
+      logger.info(`llms.txt written (${pages.filter((p) => !p.noindex).length} pages).`);
+    }
+  }
+
+  if (config.linkCheck !== false) {
+    const broken = findBrokenLinks(pages, files, config.linkCheck.ignore, base);
+    if (broken.length) {
+      report(logger, broken.map((b) => `Broken link on ${b.page}: ${b.href}`));
+      if (config.linkCheck.failOnBroken) failures.push(`${broken.length} broken link(s)`);
+    } else logger.info('No broken internal links.');
+  }
+
+  if (config.audit !== false) {
+    const issues = auditPages(pages);
+    report(logger, issues.map((i) => `${i.level === 'error' ? 'Error' : 'Warning'} on ${i.page}: ${i.message}`));
+    const errors = issues.filter((i) => i.level === 'error').length;
+    if (!issues.length) logger.info(`SEO audit passed for ${pages.length} pages.`);
+    if (errors && config.audit.failOnError) failures.push(`${errors} SEO error(s)`);
+  }
+
+  if (failures.length) throw new Error(`[astrosuite-seo] Build failed: ${failures.join(', ')}. See the warnings above.`);
+}
