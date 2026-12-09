@@ -1,0 +1,24 @@
+{
+  "name": "astrosuite-seo",
+  "version": "0.0.0",
+  "description": "All-in-one SEO for Astro: meta tags, robots.txt, sitemap, schema.org, llms.txt and link checking in one integration.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Sidhanth Povil",
+  "repository": { "type": "git", "url": "git+https://github.com/sidhanth-povil/astrosuite-seo.git", "directory": "packages/seo" },
+  "keywords": ["astro-integration", "astro-component", "seo", "robots", "sitemap", "schema-org", "llms-txt"],
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": ["src"],
+  "scripts": {
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "astro": ">=5.0.0"
+  },
+  "devDependencies": {
+    "astro": "^7.4.14",
+    "vitest": "^5.1.2"
+  }
+}
