@@ -15,20 +15,44 @@ const siteSchema = z.object({
 });
 
 const off = z.literal(false);
+/** `false` turns a feature off; leaving it out means on with defaults. Works with zod 3 (Astro 5) and zod 4. */
+const feature = <T extends z.ZodTypeAny>(schema: T) => z.preprocess((v) => v ?? {}, z.union([off, schema]));
 
 export const optionsSchema = z.object({
   site: siteSchema,
   /** Force indexing on or off. Default: off on host preview builds, on otherwise. */
   indexable: z.boolean().optional(),
-  robots: z.union([off, z.object({ disallow: z.array(path).default([]), sitemap: z.string().default('sitemap-index.xml') })]).prefault({}),
+  robots: feature(z.object({ disallow: z.array(path).default([]), sitemap: z.string().default('sitemap-index.xml') })),
   /** Options passed through to @astrojs/sitemap. */
-  sitemap: z.union([off, z.record(z.string(), z.unknown())]).prefault({}),
-  llms: z.union([off, z.object({ exclude: z.array(path).default([]) })]).prefault({}),
-  linkCheck: z.union([off, z.object({ failOnBroken: z.boolean().default(false), ignore: z.array(z.string()).default([]) })]).prefault({}),
-  audit: z.union([off, z.object({ failOnError: z.boolean().default(false) })]).prefault({}),
+  sitemap: feature(z.record(z.string(), z.unknown())),
+  llms: feature(z.object({ exclude: z.array(path).default([]) })),
+  linkCheck: feature(z.object({ failOnBroken: z.boolean().default(false), ignore: z.array(z.string()).default([]) })),
+  audit: feature(z.object({ failOnError: z.boolean().default(false) })),
 });
 
-export type SeoOptions = z.input<typeof optionsSchema>;
+/** Options for the astrosuite-seo integration. Every feature is on by default; pass `false` to turn one off. */
+export interface SeoOptions {
+  site: {
+    name: string;
+    description?: string;
+    /** Default social share image, absolute URL or path from the site root. */
+    image?: string;
+    /** Default: `en`. */
+    locale?: string;
+    /** `%s` is replaced with the page title. Default: `%s | <name>`. */
+    titleTemplate?: string;
+    /** Twitter/X handle, e.g. `@astrodotbuild`. */
+    twitter?: string;
+  };
+  /** Force indexing on or off. Default: off on Cloudflare Pages, Vercel and Netlify preview builds, on otherwise. */
+  indexable?: boolean;
+  robots?: false | { disallow?: string[]; sitemap?: string };
+  /** Options passed through to @astrojs/sitemap. */
+  sitemap?: false | Record<string, unknown>;
+  llms?: false | { exclude?: string[] };
+  linkCheck?: false | { failOnBroken?: boolean; ignore?: string[] };
+  audit?: false | { failOnError?: boolean };
+}
 type Parsed = z.output<typeof optionsSchema>;
 
 export interface ResolvedConfig extends Omit<Parsed, 'site' | 'indexable'> {

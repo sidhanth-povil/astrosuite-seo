@@ -80,6 +80,13 @@ describe('astrosuite-seo integration', () => {
     expect(html).not.toContain('noindex');
   }, 60_000);
 
+  test('links to generated files (llms.txt, sitemap, robots.txt) are not broken', async () => {
+    const gen = fileURLToPath(new URL('./fixtures/generated/', import.meta.url));
+    await expect(
+      build({ root: gen, outDir: `${gen}dist/`, site: 'https://example.com', logLevel: 'error', integrations: [seo({ site: { name: 'G' }, linkCheck: { failOnBroken: true } })] }),
+    ).resolves.toBeUndefined();
+  }, 60_000);
+
   test('writes no robots.txt when robots is false', async () => {
     const read = await buildFixture('off', { robots: false });
     await expect(read('robots.txt')).rejects.toThrow();

@@ -26,11 +26,15 @@
     "./SEO.astro": "./src/components/SEO.astro"
   },
   "files": [
-    "src"
+    "src",
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "prepack": "cp ../../README.md ../../LICENSE .",
+    "postpack": "rm README.md LICENSE"
   },
   "peerDependencies": {
     "astro": ">=5.0.0"
@@ -44,5 +48,10 @@
   "dependencies": {
     "@astrojs/sitemap": "^3.7.7",
     "node-html-parser": "^9.0.17"
+  },
+  "homepage": "https://github.com/sidhanth-povil/astrosuite-seo#readme",
+  "bugs": "https://github.com/sidhanth-povil/astrosuite-seo/issues",
+  "engines": {
+    "node": ">=20.12"
   }
 }

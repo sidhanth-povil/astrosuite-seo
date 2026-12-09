@@ -1,4 +1,16 @@
+---
+import SEO from 'astrosuite-seo/SEO.astro';
+import JsonLd from 'astrosuite-seo/JsonLd.astro';
+import { faqPage, organization } from 'astrosuite-seo/schema';
+---
 <html lang="en">
-  <head><meta charset="utf-8" /><title>AstroSuite SEO playground</title></head>
-  <body><h1>AstroSuite SEO playground</h1><p>See <a href="/robots.txt">/robots.txt</a>.</p></body>
+  <head>
+    <meta charset="utf-8" />
+    <SEO title="Home" description="The AstroSuite SEO playground shows every feature of the integration on one page." />
+    <JsonLd schema={[organization({ name: 'AstroSuite Playground', url: 'https://example.com' }), faqPage([{ question: 'Is this real?', answer: 'It is a demo.' }])]} />
+  </head>
+  <body>
+    <h1>AstroSuite SEO playground</h1>
+    <p>See <a href="/robots.txt">robots.txt</a>, <a href="/sitemap-index.xml">the sitemap</a> and <a href="/llms.txt">llms.txt</a>.</p>
+  </body>
 </html>
