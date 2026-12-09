@@ -20,7 +20,9 @@
     "llms-txt"
   ],
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./schema": "./src/schema.ts",
+    "./JsonLd.astro": "./src/components/JsonLd.astro"
   },
   "files": [
     "src"

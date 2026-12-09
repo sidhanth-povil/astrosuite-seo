@@ -41,6 +41,15 @@ describe('astrosuite-seo integration', () => {
     await expect(read('sitemap-index.xml')).rejects.toThrow();
   }, 60_000);
 
+  test('JsonLd renders safe structured data', async () => {
+    const read = await buildFixture('jsonld', {});
+    const html = await read('index.html');
+    const json = html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)?.[1];
+    expect(json).toBeDefined();
+    expect(JSON.parse(json!).mainEntity[0].name).toBe('</script><b>x</b>');
+    expect(html).not.toContain('<b>x</b>');
+  }, 60_000);
+
   test('writes no robots.txt when robots is false', async () => {
     const read = await buildFixture('off', { robots: false });
     await expect(read('robots.txt')).rejects.toThrow();
