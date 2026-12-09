@@ -14,18 +14,18 @@ const siteSchema = z.object({
   twitter: z.string().optional(),
 });
 
-const toggle = <T extends z.ZodTypeAny>(schema: T) => z.union([z.literal(false), schema]).prefault({});
+const off = z.literal(false);
 
 export const optionsSchema = z.object({
   site: siteSchema,
   /** Force indexing on or off. Default: off on host preview builds, on otherwise. */
   indexable: z.boolean().optional(),
-  robots: toggle(z.object({ disallow: z.array(path).default([]), sitemap: z.string().default('sitemap-index.xml') })),
+  robots: z.union([off, z.object({ disallow: z.array(path).default([]), sitemap: z.string().default('sitemap-index.xml') })]).prefault({}),
   /** Options passed through to @astrojs/sitemap. */
-  sitemap: toggle(z.record(z.string(), z.unknown())),
-  llms: toggle(z.object({ exclude: z.array(path).default([]) })),
-  linkCheck: toggle(z.object({ failOnBroken: z.boolean().default(false), ignore: z.array(z.string()).default([]) })),
-  audit: toggle(z.object({ failOnError: z.boolean().default(false) })),
+  sitemap: z.union([off, z.record(z.string(), z.unknown())]).prefault({}),
+  llms: z.union([off, z.object({ exclude: z.array(path).default([]) })]).prefault({}),
+  linkCheck: z.union([off, z.object({ failOnBroken: z.boolean().default(false), ignore: z.array(z.string()).default([]) })]).prefault({}),
+  audit: z.union([off, z.object({ failOnError: z.boolean().default(false) })]).prefault({}),
 });
 
 export type SeoOptions = z.input<typeof optionsSchema>;

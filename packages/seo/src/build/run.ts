@@ -41,7 +41,8 @@ export async function runBuildChecks(config: ResolvedConfig, dir: URL, base: str
     if (!config.url) logger.warn('Set `site` in astro.config to generate llms.txt.');
     else {
       await writeFile(new URL('llms.txt', dir), buildLlmsTxt({ ...config.site, url: config.url }, pages, config.llms.exclude));
-      logger.info(`llms.txt written (${pages.filter((p) => !p.noindex).length} pages).`);
+      const n = pages.filter((p) => !p.noindex).length;
+      logger.info(`llms.txt written (${n} page${n === 1 ? '' : 's'}).`);
     }
   }
 

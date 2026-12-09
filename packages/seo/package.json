@@ -22,19 +22,23 @@
   "exports": {
     ".": "./src/index.ts",
     "./schema": "./src/schema.ts",
-    "./JsonLd.astro": "./src/components/JsonLd.astro"
+    "./JsonLd.astro": "./src/components/JsonLd.astro",
+    "./SEO.astro": "./src/components/SEO.astro"
   },
   "files": [
     "src"
   ],
   "scripts": {
-    "test": "vitest run"
+    "test": "vitest run",
+    "typecheck": "tsc"
   },
   "peerDependencies": {
     "astro": ">=5.0.0"
   },
   "devDependencies": {
+    "@types/node": "^26.6.11",
     "astro": "^7.4.14",
+    "typescript": "^6.0.3",
     "vitest": "^5.1.2"
   },
   "dependencies": {

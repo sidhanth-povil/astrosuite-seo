@@ -70,6 +70,16 @@ describe('astrosuite-seo integration', () => {
     await expect(buildFixture('warn', {})).resolves.toBeTypeOf('function');
   }, 60_000);
 
+  test('SEO component renders title, description, canonical and social tags', async () => {
+    const read = await buildFixture('head', { indexable: true });
+    const html = await read('seo/index.html');
+    expect(html).toContain('<title>Head test | Fixture</title>');
+    expect(html).toContain('<meta name="description" content="A page that tests the SEO component.">');
+    expect(html).toContain('<link rel="canonical" href="https://example.com/seo/">');
+    expect(html).toContain('<meta property="og:title" content="Head test">');
+    expect(html).not.toContain('noindex');
+  }, 60_000);
+
   test('writes no robots.txt when robots is false', async () => {
     const read = await buildFixture('off', { robots: false });
     await expect(read('robots.txt')).rejects.toThrow();
