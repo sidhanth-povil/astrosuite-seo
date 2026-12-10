@@ -253,6 +253,8 @@ seo({ site, audit: { failOnError: true, minWords: 300 } })
 
 `failOnError: true` fails the build on errors. `minWords` defaults to 150; set it to `false` to skip the thin-content check.
 
+Error pages (`404` and `500`, also under a locale such as `/fr/404/`) never appear in search results, so they skip `title-long`, the three `description-*` rules, `thin-content`, `orphan-page` and the duplicate checks. They still get the page-health rules: a missing title, headings, `lang`, image alt text and structured data.
+
 #### Structured data checks
 
 Every JSON-LD block is parsed, and each top-level entity (including arrays and `@graph`) is checked against Google's rich-result requirements. `@type` can be a string or an array; other types are ignored.

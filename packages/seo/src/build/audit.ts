@@ -1,4 +1,5 @@
 import type { Page } from './html';
+import { isStatusCodePage } from './links';
 import { checkStructuredData } from './structured-data';
 import { canonicalTargets, duplicates, orphanPages } from './site-rules';
 
@@ -58,14 +59,11 @@ const FILENAME_ALT = [
 const isFilenameAlt = (alt: string) => FILENAME_ALT.some((re) => re.test(alt));
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-function checkPage(p: Page, options: AuditOptions): Issue[] {
-  const issues: Issue[] = [];
-  const add = (level: Issue['level'], rule: Rule, message: string, details?: readonly string[]) =>
-    issues.push({ level, rule, page: p.path, message, ...(details === undefined ? {} : { details }) });
+type Add = (level: Issue['level'], rule: Rule, message: string, details?: readonly string[]) => void;
 
-  if (!p.title) add('error', 'title-missing', 'Missing <title>');
-  else if (p.title.length > TITLE_MAX) add('warning', 'title-long', `Title is ${p.title.length} characters (keep under ${TITLE_MAX})`);
-
+/** Rules about how a page shows up in search results: title length, description and word count. */
+function checkSearchContent(p: Page, options: AuditOptions, add: Add): void {
+  if (p.title && p.title.length > TITLE_MAX) add('warning', 'title-long', `Title is ${p.title.length} characters (keep under ${TITLE_MAX})`);
   if (!p.description) add('error', 'description-missing', 'Missing meta description');
   else {
     const { length } = p.description;
@@ -73,7 +71,18 @@ function checkPage(p: Page, options: AuditOptions): Issue[] {
       add('warning', 'description-length', `Description is ${length} characters (aim for ${DESCRIPTION_MIN}-${DESCRIPTION_MAX})`);
     if (TRUNCATED.test(p.description)) add('warning', 'description-truncated', 'Description looks cut off (ends with an ellipsis)');
   }
+  if (options.minWords !== false && p.wordCount < options.minWords)
+    add('warning', 'thin-content', `Only ${plural(p.wordCount, 'word')} of content (aim for at least ${options.minWords})`);
+}
 
+/** Error pages (404, 500) are never search results, so they only get the page-health rules. */
+function checkPage(p: Page, options: AuditOptions): Issue[] {
+  const issues: Issue[] = [];
+  const add: Add = (level, rule, message, details) =>
+    issues.push({ level, rule, page: p.path, message, ...(details === undefined ? {} : { details }) });
+
+  if (!p.title) add('error', 'title-missing', 'Missing <title>');
+  if (!isStatusCodePage(p.path)) checkSearchContent(p, options, add);
   if (p.h1Count === 0) add('warning', 'h1-missing', 'No <h1>');
   if (p.h1Count > 1) add('warning', 'h1-multiple', `${p.h1Count} <h1> elements (use one)`);
   if (!p.lang) add('warning', 'lang-missing', 'Missing lang on <html>');
@@ -86,20 +95,19 @@ function checkPage(p: Page, options: AuditOptions): Issue[] {
     const quoted = fileAlts.slice(0, 3).map((alt) => `"${alt}"`).join(', ');
     add('warning', 'img-alt-filename', `${plural(fileAlts.length, 'image')} with a file or layer name as alt text: ${quoted}`, fileAlts);
   }
-  if (options.minWords !== false && p.wordCount < options.minWords)
-    add('warning', 'thin-content', `Only ${plural(p.wordCount, 'word')} of content (aim for at least ${options.minWords})`);
   return issues;
 }
 
 /** SEO checks on indexable pages. `pages` is every built page, noindex ones included. */
 export function auditPages(pages: Page[], options: AuditOptions): Issue[] {
   const indexable = pages.filter((p) => !p.noindex);
+  const searchable = indexable.filter((p) => !isStatusCodePage(p.path));
   const base = options.base ?? '/';
   return [
     ...indexable.flatMap((p) => [...checkPage(p, options), ...checkStructuredData(p)]),
     ...orphanPages(pages, base, options.site),
     ...canonicalTargets(pages, base, options.site),
-    ...duplicates(indexable, 'title', 'title-duplicate'),
-    ...duplicates(indexable, 'description', 'description-duplicate'),
+    ...duplicates(searchable, 'title', 'title-duplicate'),
+    ...duplicates(searchable, 'description', 'description-duplicate'),
   ];
 }

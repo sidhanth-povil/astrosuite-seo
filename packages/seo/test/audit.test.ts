@@ -175,3 +175,17 @@ describe('canonical-target', () => {
     expect(rulesFor('/a/', linked('/a/', '<link rel="canonical" href="/missing/">'), { site: undefined })).toContain('canonical-target');
   });
 });
+
+describe('error pages (AUD-1)', () => {
+  test('404 and 500 pages skip content rules: thin content, description and title length, duplicates', () => {
+    const errorPage = (path: string) =>
+      parsePage(path, `<html lang="en"><head><title>${'Page not found '.repeat(5)}</title></head><body><h1>Not found</h1><p>Sorry.</p></body></html>`);
+    const issues = auditPages([page('/'), errorPage('/404.html'), errorPage('/fr/404/'), errorPage('/500.html')], { ...opts, minWords: 150 });
+    expect(issues.filter((i) => i.page !== '/')).toEqual([]);
+  });
+
+  test('error pages still get page-health checks such as a missing title and invalid JSON-LD', () => {
+    const broken = parsePage('/404.html', '<html><head><script type="application/ld+json">{bad</script></head><body></body></html>');
+    expect(rules([broken]).map((i) => i.rule)).toEqual(['title-missing', 'h1-missing', 'lang-missing', 'structured-data-invalid']);
+  });
+});
