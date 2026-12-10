@@ -20,12 +20,14 @@ jobs:
           node-version: 24
           cache: pnpm
           registry-url: https://registry.npmjs.org
+      - run: npm install -g npm@11.19.0 # npm stage publish needs 11.15+
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       - name: Open release PR or publish
         uses: changesets/action@v1
         with:
-          publish: pnpm changeset publish
+          publish: pnpm release
+          createGithubReleases: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_CONFIG_PROVENANCE: true
