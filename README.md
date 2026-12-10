@@ -38,7 +38,7 @@ export default defineConfig({
 });
 ```
 
-That gives you `robots.txt`, `sitemap-index.xml`, `llms.txt`, and the link check and audit on every build.
+That gives you `robots.txt`, `sitemap-index.xml`, `llms.txt`, and the link check and audit on every build. Every option is optional: `seo()` alone works and names the site after its hostname.
 
 ## Features
 
@@ -119,7 +119,7 @@ Set `audit: { failOnError: true }` to fail the build on errors.
 
 | Option | Default | |
 |---|---|---|
-| `site.name` | required | Used in titles, Open Graph, llms.txt |
+| `site.name` | hostname of `site` | Used in titles, Open Graph, llms.txt |
 | `site.description`, `site.image`, `site.twitter` | | Defaults for every page |
 | `site.locale` | `'en'` | |
 | `site.titleTemplate` | `'%s \| <name>'` | Must contain `%s` |

@@ -35,8 +35,14 @@ describe('resolveConfig', () => {
     expect(resolveConfig({ site: { name: 'Example' } }, {}, {}).url).toBeUndefined();
   });
 
-  test('rejects a missing site name with a readable message', () => {
-    expect(() => resolveConfig({} as never, astro, {})).toThrow(/site/);
+  test('works with no options, naming the site after its hostname', () => {
+    const cfg = resolveConfig(undefined, { site: 'https://www.example.com/blog/' }, {});
+    expect(cfg.site.name).toBe('www.example.com');
+    expect(cfg.site.titleTemplate).toBe('%s | www.example.com');
+  });
+
+  test('rejects a missing site name when Astro has no site either', () => {
+    expect(() => resolveConfig({}, {}, {})).toThrow(/site\.name/);
   });
 
   test('rejects a title template without %s', () => {
