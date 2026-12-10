@@ -1,6 +1,6 @@
 # AstroSuite SEO
 
-All-in-one SEO for [Astro](https://astro.build). One integration sets up robots.txt, a sitemap, structured data, `llms.txt`, a broken-link check and an SEO audit, with your site details configured once.
+The build-time SEO checker for [Astro](https://astro.build). After every `astro build` it audits each built page, checks internal links, JSON-LD and the URLs of your old site, and reports the problems straight into your CI, so SEO regressions are caught before they ship. The same integration also writes robots.txt, the sitemap, `llms.txt` and `llms-full.txt`.
 
 ```sh
 npx astro add astrosuite-seo
@@ -8,11 +8,16 @@ npx astro add astrosuite-seo
 
 ## Why
 
-An Astro site usually needs four or five SEO packages, each configured on its own. AstroSuite SEO puts them behind one config and adds what none of them do:
+Most SEO packages for Astro render `<head>` tags. AstroSuite SEO checks what you actually built, on every build and in CI:
 
+- **SEO audit of every built page.** Missing or overlong titles and descriptions, duplicates, `<h1>` problems, missing or file-name `alt` text, thin content, orphan pages and broken canonicals, each with a stable rule id.
+- **Rich-result checks.** Invalid JSON-LD is an error, and Organization, LocalBusiness, Article, BreadcrumbList, FAQPage, Product and Event entities are checked for the properties Google needs.
+- **Broken internal links** are found against the built files.
+- **Migration guard.** Moving to Astro? Every old URL must still have a page or a redirect, read from your Astro config, `_redirects`, `vercel.json` or `netlify.toml`.
+- **Baseline mode.** Adopt the checks on an existing site and fail the build only on **new** problems.
+- **Made for CI.** GitHub annotations on the pull request, a job summary table, and a JSON report for any other CI. Each check can warn or fail the build.
 - **Preview builds are never indexed.** On Cloudflare Pages, Vercel and Netlify preview deploys, robots.txt blocks crawlers and every page gets `noindex`, automatically.
-- **It checks your work.** After each build it reports missing titles and descriptions, duplicate titles, missing `alt` text and broken internal links, and can fail the build on them.
-- **`llms.txt`** is generated from your pages, so AI tools get a clean summary of your site.
+- **Ready for AI crawlers.** `llms.txt` and `llms-full.txt` are generated from your pages, robots.txt can carry a Content Signals line and block AI-training-only crawlers.
 
 Already using [astro-seo](https://github.com/jonasmerlin/astro-seo) for meta tags? Keep it. Turn off nothing; just don't use our `<SEO />` component.
 
@@ -88,7 +93,7 @@ Allows everything and links the sitemap. On preview builds it disallows everythi
 seo({ site, robots: { disallow: ['/admin/'] } })
 ```
 
-Disallowed paths and pages marked `noindex` are left out of the sitemap, `llms.txt` and `llms-full.txt` automatically. Your own `sitemap.filter` still runs on top.
+Disallowed paths and pages marked `noindex` are left out of the sitemap, `llms.txt` and `llms-full.txt` automatically. A page counts as `noindex` when a `robots`, `googlebot` or `bingbot` meta tag (in any letter case) says `noindex` or `none`. Your own `sitemap.filter` still runs on top.
 
 `disallow` paths are full paths from the site root, so they include your Astro `base` (`/blog/admin/`). They are matched the way crawlers match them: `*` matches anything (`/drafts/*`), a trailing `$` ends the match (`/*.pdf$`), and non-ASCII paths can be written plainly (`/café/`) or percent-encoded (`/caf%C3%A9/`).
 
@@ -119,7 +124,7 @@ It also writes `llms-full.txt`: the same pages, each as a `## Title` heading, it
 
 ### Broken-link check
 
-After the build, every internal link and image is checked against the built files.
+After the build, every internal link (`<a href>`) is checked against the built files. Image sources are not checked.
 
 ```js
 seo({ site, linkCheck: { failOnBroken: true, ignore: ['/api/'] } })
@@ -217,7 +222,7 @@ The baseline file is only written with `SEO_BASELINE=update`. If it is missing y
 
 ### CI report
 
-On GitHub Actions the checks report straight into the pull request, with no setup: each **new** problem (known baseline problems are left out) becomes an annotation, `::error` for errors and for problems that fail the build, `::warning` otherwise, at most 50 plus one "...and N more" line. The job summary gets a short section with the totals (errors, warnings, broken links, uncovered old URLs, known from the baseline) and a table of up to 50 new problems. Page titles, links and messages come from your site's content, so they are escaped before they are printed: content can never start a workflow command of its own.
+On GitHub Actions the checks report straight into the pull request, with no setup: each **new** problem (known baseline problems are left out) becomes an annotation, `::error` for errors and for problems that fail the build, `::warning` otherwise, at most 50 plus one "...and N more" line. The job summary gets a short section with the totals (errors, warnings, broken links, uncovered old URLs, known from the baseline) and a table of up to 50 new problems. Page titles, links and messages come from your site's content, so they are escaped before they are printed, and line breaks in them are removed from the build log lines: content can never start a workflow command of its own.
 
 This turns on by itself when `GITHUB_ACTIONS` is `true`. Turn it on elsewhere with `report: { github: true }`, off with `report: { github: false }`, or turn the whole report off with `report: false`.
 
@@ -259,7 +264,7 @@ The path is relative to the project root and must stay inside it. The file is wr
 | `baseline` | off | `{}` or `{ path }`: fail only on problems not in the baseline file (`SEO_BASELINE=update` writes it) |
 | `report` | GitHub output on in GitHub Actions, no JSON | `false` or `{ github, json }`: annotations and job summary, and a JSON report path |
 
-Works with Astro 5 and later.
+Works with Astro 5, 6 and 7, on Node.js 22.12 or later.
 
 ## Develop
 

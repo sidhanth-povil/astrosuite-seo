@@ -150,9 +150,9 @@ export function parseVercelJson(text: string, warn: (message: string) => void = 
 }
 
 interface TomlRedirect {
-  from?: string;
-  to?: string;
-  status?: string;
+  from?: string | undefined;
+  to?: string | undefined;
+  status?: string | undefined;
 }
 
 /** netlify.toml `[[redirects]]` blocks, read with a minimal line parser: only `from`, `to` and `status` matter. */

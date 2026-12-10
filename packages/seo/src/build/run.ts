@@ -23,6 +23,19 @@ import { writeReport } from './report';
 
 const MAX_LISTED = 20;
 
+// GitHub Actions runs any log line that starts with `::` as a workflow command (::error, ::add-mask::, ::stop-commands::).
+// Log text quotes site content (hrefs, alt text, redirect sources), so a line break in it must never start a new line.
+const oneLine = (text: string): string => text.replace(/[\r\n]+/g, ' ');
+
+/** The same logger, with every info, warn and error message kept on one line. */
+function singleLineLogger(logger: AstroIntegrationLogger): AstroIntegrationLogger {
+  return Object.assign(Object.create(logger) as AstroIntegrationLogger, {
+    info: (message: string) => logger.info(oneLine(message)),
+    warn: (message: string) => logger.warn(oneLine(message)),
+    error: (message: string) => logger.error(oneLine(message)),
+  });
+}
+
 async function readSite(dir: URL) {
   const root = fileURLToPath(dir);
   const entries = await readdir(root, { recursive: true, withFileTypes: true });
@@ -74,7 +87,7 @@ async function migrationGuard(
   files: Set<string>,
   base: string,
   logger: AstroIntegrationLogger,
-): Promise<{ problems: Problem[]; failure?: string }> {
+): Promise<{ problems: Problem[]; failure?: string | undefined }> {
   const { total, missing } = await checkMigration(options, project, files, base, (m) => logger.warn(m));
   const fails = Boolean(options.failOnMissing);
   if (total === 0) {
@@ -135,9 +148,10 @@ export async function runBuildChecks(
   config: ResolvedConfig,
   dir: URL,
   base: string,
-  logger: AstroIntegrationLogger,
+  astroLogger: AstroIntegrationLogger,
   project?: MigrationProject,
 ): Promise<string[]> {
+  const logger = singleLineLogger(astroLogger);
   const isAllOff = config.llms === false && config.linkCheck === false && config.audit === false && config.migration === false;
   if (isAllOff && config.sitemap === false) return [];
   const site = await readSite(dir);

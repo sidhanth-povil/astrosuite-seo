@@ -50,7 +50,7 @@ test('site content cannot inject a workflow command through an annotation', () =
   const evil = problem({ page: '/x/\n::add-mask::', message: 'Title "a\r\n::error title=pwned::owned" is long', rule: 'title-long,x:y' });
   const [line] = annotations([evil]);
   expect(line).toBe('::warning title=SEO title-long%2Cx%3Ay::/x/%0A::add-mask::: Title "a%0D%0A::error title=pwned::owned" is long');
-  expect(line.split('\n')).toHaveLength(1);
+  expect(line?.split('\n')).toHaveLength(1);
 });
 
 test('annotations are capped at 50 plus one summary line', () => {

@@ -44,8 +44,12 @@ export function brokenLinkProblems(links: readonly BrokenLink[], fails: boolean)
 function auditKeys(issues: readonly Issue[]): string[][] {
   const raw = issues.map((i) => (i.details ?? [i.detail]).map((detail) => problemKey(i.rule, i.page, detail)));
   const numbered = numberRepeats(raw.flat());
-  let next = 0;
-  return raw.map((keys) => keys.map(() => numbered[next++]));
+  let start = 0;
+  return raw.map((keys) => {
+    const own = numbered.slice(start, start + keys.length);
+    start += keys.length;
+    return own;
+  });
 }
 
 export function auditProblems(issues: readonly Issue[], failOnError: boolean): Problem[] {
@@ -55,7 +59,7 @@ export function auditProblems(issues: readonly Issue[], failOnError: boolean): P
     level: i.level,
     page: i.page,
     message: i.message,
-    keys: keys[n],
+    keys: keys[n] ?? [],
     line: `${i.level === 'error' ? 'Error' : 'Warning'} on ${i.page}: ${i.message} [${i.rule}]`,
     fails: failOnError && i.level === 'error',
   }));

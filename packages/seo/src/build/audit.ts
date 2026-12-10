@@ -37,9 +37,9 @@ export interface AuditOptions {
   /** Warn when a page has fewer visible words. `false` turns the check off. */
   minWords: number | false;
   /** Astro `base`, used to resolve links and canonicals. */
-  base?: string;
+  base?: string | undefined;
   /** Astro `site` URL, used to tell same-site canonicals apart. */
-  site?: string;
+  site?: string | undefined;
 }
 
 const TITLE_MAX = 60;

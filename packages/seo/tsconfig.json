@@ -1,5 +1,5 @@
 {
-  "extends": "astro/tsconfigs/strict",
+  "extends": "astro/tsconfigs/strictest",
   "compilerOptions": { "noEmit": true, "types": ["node"] },
   "include": ["src/**/*.ts", "test/**/*.ts"],
   "exclude": ["test/fixtures"]

@@ -10,12 +10,12 @@ const root = fileURLToPath(new URL('./fixtures/basic/', import.meta.url));
 const outDir = (name: string) => fileURLToPath(new URL(`./fixtures/basic/dist/${name}/`, import.meta.url));
 
 async function buildFixture(name: string, options: Opts, site: string | null = 'https://example.com') {
-  await build({ root, outDir: outDir(name), site: site ?? undefined, logLevel: 'error', integrations: [seo({ site: { name: 'Fixture' }, ...options })] });
+  await build({ root, outDir: outDir(name), ...(site ? { site } : {}), logLevel: 'error', integrations: [seo({ site: { name: 'Fixture' }, ...options })] });
   return (file: string) => readFile(`${outDir(name)}${file}`, 'utf8');
 }
 
-/** Builds the basic fixture with the audit on and returns everything it logged. */
-async function buildOutput(name: string): Promise<string> {
+/** Builds a fixture (the basic one by default) with the audit on and returns everything it logged. */
+async function buildOutput(name: string, fixture = root): Promise<string> {
   const lines: string[] = [];
   const capture = (chunk: unknown) => { lines.push(String(chunk)); return true; };
   const out = vi.spyOn(process.stdout, 'write').mockImplementation(capture);
@@ -23,7 +23,7 @@ async function buildOutput(name: string): Promise<string> {
   const log = vi.spyOn(console, 'log').mockImplementation((...a) => { lines.push(a.join(' ')); });
   const warn = vi.spyOn(console, 'warn').mockImplementation((...a) => { lines.push(a.join(' ')); });
   try {
-    await build({ root, outDir: outDir(name), site: 'https://example.com', logLevel: 'warn', integrations: [seo({ site: { name: 'Fixture' }, indexable: true })] });
+    await build({ root: fixture, outDir: `${fixture}dist/${name}/`, site: 'https://example.com', logLevel: 'warn', integrations: [seo({ site: { name: 'Fixture' }, indexable: true })] });
   } finally {
     [out, err, log, warn].forEach((s) => s.mockRestore());
   }
@@ -88,6 +88,20 @@ describe('astrosuite-seo integration', () => {
     expect(output).toMatch(/Warning on \/canonical\/: .*\/hidden\/.*\[canonical-target\]/);
     expect(output).toMatch(/\[thin-content\]/);
     expect(output).not.toMatch(/Warning on \/: .*\[orphan-page\]/);
+  }, 60_000);
+
+  test('page text in log lines can never start a GitHub workflow command (SEC-E2E-1)', async () => {
+    const output = await buildOutput('injected', fileURLToPath(new URL('./fixtures/injected/', import.meta.url)));
+    expect(output).toContain('::error::injectedalt');
+    expect(output).toContain('::error::injectedhref');
+    expect(output.split(/\r?\n|\r/).filter((line) => line.includes('::error::injected') && !line.includes('[WARN]'))).toEqual([]);
+  }, 60_000);
+
+  test('robots "none" in any letter case keeps a page out of the sitemap and llms files (SEC-4)', async () => {
+    const read = await buildFixture('robots-none', { indexable: true });
+    expect(await read('sitemap-0.xml')).not.toContain('/robots-none/');
+    expect(await read('llms.txt')).not.toContain('/robots-none/');
+    expect(await read('llms-full.txt')).not.toContain('Private robots-none text');
   }, 60_000);
 
   test('reports invalid and incomplete JSON-LD during a real build', async () => {

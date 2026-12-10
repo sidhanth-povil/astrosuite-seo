@@ -95,7 +95,7 @@ export function jsonReport(problems: readonly CheckedProblem[]): JsonReport {
     version: REPORT_VERSION,
     totals: totals(problems),
     problems: problems.map((p) => ({
-      key: p.keys[0],
+      key: p.keys[0] ?? '',
       ...(p.keys.length > 1 ? { keys: p.keys } : {}),
       rule: p.rule,
       level: p.level,

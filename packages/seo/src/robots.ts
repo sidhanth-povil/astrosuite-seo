@@ -37,19 +37,19 @@ export function isDisallowedPath(pathname: string, disallow: readonly string[]):
 
 /** contentsignals.org preferences: `true` emits `yes`, `false` emits `no`, a missing key emits nothing. */
 export interface ContentSignal {
-  search?: boolean;
-  aiInput?: boolean;
-  aiTrain?: boolean;
+  search?: boolean | undefined;
+  aiInput?: boolean | undefined;
+  aiTrain?: boolean | undefined;
 }
 
 export interface RobotsOptions {
-  site?: string;
+  site?: string | undefined;
   indexable: boolean;
-  disallow?: string[];
-  sitemap?: string;
-  contentSignal?: ContentSignal;
+  disallow?: string[] | undefined;
+  sitemap?: string | undefined;
+  contentSignal?: ContentSignal | undefined;
   /** Disallow `/` for crawlers that only collect AI training data. Search and answer bots stay allowed. */
-  blockAiTraining?: boolean;
+  blockAiTraining?: boolean | undefined;
 }
 
 /** Training-only crawlers. Search and answer bots (OAI-SearchBot, PerplexityBot, Claude-SearchBot) are deliberately left out. */

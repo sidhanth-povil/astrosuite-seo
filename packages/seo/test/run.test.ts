@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -31,4 +31,41 @@ test('counts the written llms files as built files for the link check (TG-V3)', 
   const config = resolveConfig({ site: { name: 'S' }, linkCheck: { failOnBroken: true }, audit: false, sitemap: false }, { site: 'https://x.test' }, {});
   await expect(runBuildChecks(config, pathToFileURL(`${dir}/`), '/', logger)).resolves.toBeDefined();
   expect(warn.filter((m) => m.startsWith('Broken link'))).toEqual([]);
+});
+
+// GitHub Actions reads any stdout line that starts with `::` as a workflow command.
+const isSingleLine = (m: string) => !/[\r\n]/.test(m);
+
+test('page content with line breaks never splits a build log line (SEC-1, SEC-E2E-1)', async () => {
+  dir = await mkdtemp(join(tmpdir(), 'astrosuite-seo-'));
+  const body = '<main><a href="/nope&#10;::error title=pwn::injected">x</a><img src="/a.png" alt="IMG_99&#13;&#10;::add-mask::secret"><img src="/b&#10;::error::src.png"></main>';
+  await writeFile(join(dir, 'index.html'), `<html lang="en"><head><title>Home</title></head><body>${body}</body></html>`);
+  const warn: string[] = [];
+  const logger = { info: () => {}, warn: (m: string) => warn.push(m), error: () => {} } as unknown as AstroIntegrationLogger;
+  const config = resolveConfig({ site: { name: 'S' }, llms: false, sitemap: false, report: false }, { site: 'https://x.test' }, {});
+  await runBuildChecks(config, pathToFileURL(`${dir}/`), '/', logger);
+  expect(warn.some((m) => m.includes('::error title=pwn::injected'))).toBe(true);
+  expect(warn.some((m) => m.includes('::add-mask::secret'))).toBe(true);
+  expect(warn.some((m) => m.includes('::error::src.png'))).toBe(true);
+  expect(warn.filter((m) => !isSingleLine(m))).toEqual([]);
+});
+
+test('migration guard warnings that quote site files stay on one line (SEC-E2E-1)', async () => {
+  dir = await mkdtemp(join(tmpdir(), 'astrosuite-seo-'));
+  const out = join(dir, 'dist');
+  await mkdir(out);
+  await writeFile(join(out, 'index.html'), '<html><head><title>Home</title></head><body><main>Hi</main></body></html>');
+  await writeFile(join(dir, 'vercel.json'), JSON.stringify({ redirects: [{ source: '/(a\n::error::vercel', destination: '/' }] }));
+  const sitemap = '<sitemapindex><sitemap><loc>https://old.test/s\n::error::loc.xml</loc></sitemap></sitemapindex>';
+  await writeFile(join(dir, 'old.xml'), sitemap);
+  const warn: string[] = [];
+  const logger = { info: () => {}, warn: (m: string) => warn.push(m), error: () => {} } as unknown as AstroIntegrationLogger;
+  const config = resolveConfig(
+    { site: { name: 'S' }, llms: false, sitemap: false, report: false, linkCheck: false, audit: false, migration: { urls: 'old.xml' } },
+    { site: 'https://x.test' },
+    {},
+  );
+  await runBuildChecks(config, pathToFileURL(`${out}/`), '/', logger, { root: dir, publicDir: join(dir, 'public'), redirects: [] });
+  expect(warn.some((m) => m.includes('::error::vercel'))).toBe(true);
+  expect(warn.filter((m) => !isSingleLine(m))).toEqual([]);
 });

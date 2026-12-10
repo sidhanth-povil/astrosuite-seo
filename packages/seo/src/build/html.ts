@@ -3,10 +3,10 @@ import { parse, type Node, NodeType, type HTMLElement } from 'node-html-parser';
 export interface Page {
   /** Site path, always with a leading slash, e.g. `/about/`. */
   path: string;
-  title?: string;
-  description?: string;
-  canonical?: string;
-  lang?: string;
+  title?: string | undefined;
+  description?: string | undefined;
+  canonical?: string | undefined;
+  lang?: string | undefined;
   noindex: boolean;
   h1Count: number;
   links: string[];
@@ -66,17 +66,34 @@ const isJsonLd = (script: HTMLElement) => script.getAttribute('type')?.trim().to
 
 const text = (value: string | undefined) => value?.trim() || undefined;
 
+// `robots` applies to every crawler; a page hidden from Google or Bing is hidden from search too.
+const ROBOTS_NAMES = new Set(['robots', 'googlebot', 'bingbot']);
+const DESCRIPTION = new Set(['description']);
+const NOINDEX_TOKENS = new Set(['noindex', 'none']);
+
+/** Content of every `<meta name>` with this name, matched case-insensitively as crawlers do. */
+const metaContents = (root: HTMLElement, names: ReadonlySet<string>): string[] =>
+  root
+    .querySelectorAll('meta[name]')
+    .filter((m) => names.has(m.getAttribute('name')?.trim().toLowerCase() ?? ''))
+    .map((m) => m.getAttribute('content') ?? '');
+
+/** True when a robots meta tag says `noindex`, or `none` (noindex, nofollow). */
+const isNoindex = (root: HTMLElement): boolean =>
+  metaContents(root, ROBOTS_NAMES).some((content) =>
+    content.split(/[\s,]+/).some((token) => NOINDEX_TOKENS.has(token.toLowerCase())),
+  );
+
 export function parsePage(path: string, html: string): Page {
   const root = parse(html, { blockTextElements: RAW_TEXT });
   const body = root.querySelector('body') ?? root;
-  const meta = (name: string) => text(root.querySelector(`meta[name="${name}"]`)?.getAttribute('content'));
   return {
     path,
     title: text(root.querySelector('title')?.text),
-    description: meta('description'),
+    description: text(metaContents(root, DESCRIPTION)[0]),
     canonical: text(root.querySelector('link[rel="canonical"]')?.getAttribute('href')),
     lang: text(root.querySelector('html')?.getAttribute('lang')),
-    noindex: /noindex/i.test(meta('robots') ?? ''),
+    noindex: isNoindex(root),
     h1Count: root.querySelectorAll('h1').length,
     links: root.querySelectorAll('a[href]').map((a) => a.getAttribute('href') ?? ''),
     imagesWithoutAlt: root.querySelectorAll('img').filter((img) => !img.hasAttribute('alt')).map((img) => img.getAttribute('src') ?? ''),

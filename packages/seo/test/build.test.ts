@@ -19,6 +19,21 @@ describe('parsePage', () => {
     });
   });
 
+  test('robots "none" means noindex, and meta names match in any case (SEC-4)', () => {
+    const noindex = (head: string) => parsePage('/x/', html(head)).noindex;
+    expect(noindex('<meta name="robots" content="none">')).toBe(true);
+    expect(noindex('<meta name="robots" content="NONE">')).toBe(true);
+    expect(noindex('<meta name="Robots" content="noindex">')).toBe(true);
+    expect(noindex('<meta name="ROBOTS" content="nofollow, noindex">')).toBe(true);
+    expect(noindex('<meta name="googlebot" content="noindex">')).toBe(true);
+    expect(noindex('<meta name="robots" content="index, follow"><meta name="bingbot" content="none">')).toBe(true);
+    expect(noindex('<meta name="robots" content="noindex nofollow">')).toBe(true);
+    expect(noindex('<meta name="robots" content="index, follow">')).toBe(false);
+    expect(noindex('<meta name="robots" content="nonesuch, noindexing">')).toBe(false);
+    expect(noindex('<meta name="description" content="noindex">')).toBe(false);
+    expect(parsePage('/x/', html('<meta name="Description" content="Desc">')).description).toBe('Desc');
+  });
+
   test('handles a page with no head tags', () => {
     expect(parsePage('/', '<p>hi</p>')).toMatchObject({ title: undefined, description: undefined, noindex: false, h1Count: 0 });
   });

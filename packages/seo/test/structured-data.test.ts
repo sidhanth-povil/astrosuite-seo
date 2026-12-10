@@ -19,13 +19,13 @@ describe('extraction', () => {
     const issues = checkStructuredData(pageWith(ld('{"@type": "Organization",}')));
     expect(issues).toHaveLength(1);
     expect(issues[0]).toMatchObject({ level: 'error', rule: 'structured-data-invalid', page: '/p/' });
-    expect(issues[0].message).toMatch(/^JSON-LD block 1 is not valid JSON/);
+    expect(issues[0]?.message).toMatch(/^JSON-LD block 1 is not valid JSON/);
   });
 
   test('a valid block next to an invalid one is still checked', () => {
     const issues = checkStructuredData(pageWith(ld('nope'), ld('{"@type":"Organization","name":"A"}')));
     expect(issues.map((i) => i.rule)).toEqual(['structured-data-invalid', 'structured-data-missing']);
-    expect(issues[0].message).toMatch(/block 1/);
+    expect(issues[0]?.message).toMatch(/block 1/);
   });
 });
 

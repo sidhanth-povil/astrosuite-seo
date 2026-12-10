@@ -1,7 +1,7 @@
 {
   "name": "astrosuite-seo",
   "version": "0.1.1",
-  "description": "All-in-one SEO for Astro: meta tags, robots.txt, sitemap, schema.org, llms.txt and link checking in one integration.",
+  "description": "Build-time SEO checker for Astro: audits every built page, checks links, JSON-LD and old URLs, and reports to CI. Also writes robots.txt, the sitemap and llms.txt.",
   "type": "module",
   "license": "MIT",
   "author": "Sidhanth Povil",
@@ -37,7 +37,7 @@
     "postpack": "rm README.md LICENSE"
   },
   "peerDependencies": {
-    "astro": ">=5.0.0"
+    "astro": "^5.0.0 || ^6.0.0 || ^7.0.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
@@ -52,6 +52,6 @@
   "homepage": "https://github.com/sidhanth-povil/astrosuite-seo#readme",
   "bugs": "https://github.com/sidhanth-povil/astrosuite-seo/issues",
   "engines": {
-    "node": ">=20.12"
+    "node": ">=22.12"
   }
 }

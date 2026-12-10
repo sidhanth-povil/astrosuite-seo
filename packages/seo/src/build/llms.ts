@@ -4,10 +4,10 @@ import type { Page } from './html';
 
 export interface LlmsSite {
   name: string;
-  description?: string;
+  description?: string | undefined;
   url: string;
   /** Astro `base`, e.g. `/blog`; page paths are relative to it. Defaults to `/`. */
-  base?: string;
+  base?: string | undefined;
 }
 
 /** Path from the site root, base included: what robots.txt rules and URLs see. */

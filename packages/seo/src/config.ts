@@ -54,53 +54,53 @@ export const optionsSchema = z.object({
 export interface SeoOptions {
   site?: {
     /** Default: the hostname of `site` in astro.config. */
-    name?: string;
-    description?: string;
+    name?: string | undefined;
+    description?: string | undefined;
     /** Default social share image, absolute URL or path from the site root. */
-    image?: string;
+    image?: string | undefined;
     /** Default: `en`. */
-    locale?: string;
+    locale?: string | undefined;
     /** `%s` is replaced with the page title. Default: `%s | <name>`. */
-    titleTemplate?: string;
+    titleTemplate?: string | undefined;
     /** Twitter/X handle, e.g. `@astrodotbuild`. */
-    twitter?: string;
-  };
+    twitter?: string | undefined;
+  } | undefined;
   /** Force indexing on or off. Default: off on Cloudflare Pages, Vercel and Netlify preview builds, on otherwise. */
-  indexable?: boolean;
+  indexable?: boolean | undefined;
   /**
    * `contentSignal` adds a contentsignals.org `Content-Signal` line, e.g. `{ search: true, aiTrain: false }`.
    * `blockAiTraining` disallows training-only AI crawlers (default `false`); search and answer bots stay allowed.
    */
-  robots?: false | { disallow?: string[]; sitemap?: string; contentSignal?: ContentSignal; blockAiTraining?: boolean };
+  robots?: false | { disallow?: string[] | undefined; sitemap?: string | undefined; contentSignal?: ContentSignal | undefined; blockAiTraining?: boolean | undefined } | undefined;
   /** Options passed through to @astrojs/sitemap. */
-  sitemap?: false | Record<string, unknown>;
+  sitemap?: false | Record<string, unknown> | undefined;
   /** `full`: also write llms-full.txt with the text of every listed page (default `true`). */
-  llms?: false | { exclude?: string[]; full?: boolean };
-  linkCheck?: false | { failOnBroken?: boolean; ignore?: string[] };
+  llms?: false | { exclude?: string[] | undefined; full?: boolean | undefined } | undefined;
+  linkCheck?: false | { failOnBroken?: boolean | undefined; ignore?: string[] | undefined } | undefined;
   /** `minWords`: warn on pages with fewer visible words (default 150, `false` turns it off). */
-  audit?: false | { failOnError?: boolean; minWords?: number | false };
+  audit?: false | { failOnError?: boolean | undefined; minWords?: number | false | undefined } | undefined;
   /**
    * Migration guard (off by default): checks that every old URL still has a page or a redirect after the build.
    * `urls` is a list of old URLs/paths, or a sitemap XML or text file path relative to the project root.
    */
-  migration?: false | { urls: string[] | string; failOnMissing?: boolean };
+  migration?: false | { urls: string[] | string; failOnMissing?: boolean | undefined } | undefined;
   /**
    * Baseline mode (off by default): problems listed in the baseline file are "known" and never fail the build,
    * so only new problems are reported and fail. `path` is relative to the project root (default `seo-baseline.json`).
    * Create or refresh the file by building with `SEO_BASELINE=update`.
    */
-  baseline?: false | { path?: string };
+  baseline?: false | { path?: string | undefined } | undefined;
   /**
    * CI report of the problems found. `github`: print GitHub annotations for new problems and add a table to the
    * job summary (default: on when `GITHUB_ACTIONS` is `true`). `json`: also write a machine-readable report to this
    * path, relative to the project root (default `false`).
    */
-  report?: false | { json?: string | false; github?: boolean };
+  report?: false | { json?: string | false | undefined; github?: boolean | undefined } | undefined;
 }
 type Parsed = z.output<typeof optionsSchema>;
 
 export interface ResolvedConfig extends Omit<Parsed, 'site' | 'indexable' | 'baseline' | 'report'> {
-  url?: string;
+  url?: string | undefined;
   /** `update` is true when the build runs with `SEO_BASELINE=update`. */
   baseline: false | { path: string; update: boolean };
   report: false | { json: string | false; github: boolean };
@@ -108,7 +108,7 @@ export interface ResolvedConfig extends Omit<Parsed, 'site' | 'indexable' | 'bas
   site: Parsed['site'] & { name: string; titleTemplate: string };
 }
 
-export function resolveConfig(options: SeoOptions = {}, astro: { site?: string }, env: Env): ResolvedConfig {
+export function resolveConfig(options: SeoOptions = {}, astro: { site?: string | undefined }, env: Env): ResolvedConfig {
   const result = optionsSchema.safeParse(options);
   if (!result.success) {
     const issues = result.error.issues.map((i) => `  - ${i.path.join('.') || '(root)'}: ${i.message}`).join('\n');
