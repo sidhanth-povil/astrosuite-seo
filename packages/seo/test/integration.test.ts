@@ -1,4 +1,4 @@
-import { readFile, rm } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { build } from 'astro';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -158,6 +158,25 @@ describe('astrosuite-seo integration', () => {
   test('fails the build on SEO errors when failOnError is set', async () => {
     await expect(buildFixture('audit', { linkCheck: false, audit: { failOnError: true } })).rejects.toThrow(/SEO error/);
   }, 60_000);
+
+  test('baseline mode: SEO_BASELINE=update writes the file, known problems then pass, new ones still fail', async () => {
+    const path = 'dist/baseline/seo-baseline.json';
+    const options: Opts = { linkCheck: { failOnBroken: true }, audit: { failOnError: true }, baseline: { path } };
+    process.env.SEO_BASELINE = 'update';
+    try {
+      await expect(buildFixture('baseline-update', options)).resolves.toBeTypeOf('function');
+    } finally {
+      delete process.env.SEO_BASELINE;
+    }
+    const file = `${root}${path}`;
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    expect(saved.version).toBe(1);
+    expect(saved.issues).toContain('broken-link|/broken/|/nope/');
+    await expect(buildFixture('baseline-known', options)).resolves.toBeTypeOf('function');
+    const dropped = saved.issues.filter((k: string) => !k.startsWith('broken-link|'));
+    await writeFile(file, JSON.stringify({ version: 1, issues: dropped }));
+    await expect(buildFixture('baseline-new', options)).rejects.toThrow(/Build failed: 1 broken link\(s\)\./);
+  }, 120_000);
 
   test('only warns by default', async () => {
     await expect(buildFixture('warn', {})).resolves.toBeTypeOf('function');

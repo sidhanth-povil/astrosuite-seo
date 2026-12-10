@@ -1,0 +1,115 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import type { AstroIntegrationLogger } from 'astro';
+import { afterEach, expect, test } from 'vitest';
+import { problemKey } from '../src/build/baseline';
+import { runBuildChecks } from '../src/build/run';
+import { checkStructuredData } from '../src/build/structured-data';
+import { resolveConfig, type SeoOptions } from '../src/config';
+import type { Page } from '../src/build/html';
+
+let dir: string | undefined;
+afterEach(async () => {
+  if (dir) await rm(dir, { recursive: true, force: true });
+  dir = undefined;
+});
+
+const page = (path: string, extra: Partial<Page> = {}): Page =>
+  ({ path, title: 'T', description: undefined, h1Count: 1, lang: 'en', imagesWithoutAlt: [], imageAlts: [], wordCount: 500, links: [], jsonLd: [], noindex: false, ...extra }) as Page;
+
+/** A site with one page: no description (error), a broken link to /missing/, one image without alt (count in message). */
+const HTML = '<html lang="en"><head><title>Home</title></head><body><h1>Hi</h1><img src="a.png"><a href="/missing/">x</a></body></html>';
+
+async function setup(baseline?: string) {
+  dir = await mkdtemp(join(tmpdir(), 'astrosuite-seo-baseline-'));
+  await writeFile(join(dir, 'index.html'), HTML);
+  if (baseline !== undefined) await writeFile(join(dir, 'seo-baseline.json'), baseline);
+  return dir;
+}
+
+async function run(root: string, options: SeoOptions, env: Record<string, string> = {}) {
+  const info: string[] = [];
+  const warn: string[] = [];
+  const logger = { info: (m: string) => info.push(m), warn: (m: string) => warn.push(m), error: () => {} } as unknown as AstroIntegrationLogger;
+  const config = resolveConfig({ site: { name: 'S' }, llms: false, sitemap: false, ...options }, { site: 'https://x.test' }, env);
+  const result = runBuildChecks(config, pathToFileURL(`${root}/`), '/', logger, { root, publicDir: join(root, 'public'), redirects: [] });
+  return { result, info, warn };
+}
+
+const strict: SeoOptions = { baseline: {}, audit: { failOnError: true, minWords: false }, linkCheck: { failOnBroken: true } };
+const ALL = ['broken-link|/|/missing/', 'description-missing|/|', 'img-alt-missing|/|'];
+
+test('keys leave out messages with counts and use a stable detail id', () => {
+  expect(problemKey('img-alt-missing', '/a/')).toBe('img-alt-missing|/a/|');
+  expect(problemKey('broken-link', '/a/', '/b/')).toBe('broken-link|/a/|/b/');
+  const issues = checkStructuredData(page('/p/', { jsonLd: ['{bad', '{"@type":"Event"}'] }));
+  expect(issues.map((i) => i.detail)).toEqual(['block 1', 'Event is missing name', 'Event is missing startDate', 'Event is missing location']);
+});
+
+test('known problems never fail the build; one info line counts them', async () => {
+  const root = await setup(JSON.stringify({ version: 1, issues: ALL }));
+  const { result, info, warn } = await run(root, strict);
+  await expect(result).resolves.toBeDefined();
+  expect(info).toContain('3 known issues from seo-baseline.json');
+  expect(warn).toEqual([]);
+});
+
+test('new problems are reported and fail; fixed baseline entries are counted', async () => {
+  const root = await setup(JSON.stringify({ version: 1, issues: ['img-alt-missing|/|', 'title-missing|/gone/|'] }));
+  const { result, info, warn } = await run(root, strict);
+  await expect(result).rejects.toThrow(/Build failed: 1 broken link\(s\), 1 SEO error\(s\)/);
+  expect(warn).toContain('Broken link on /: /missing/');
+  expect(warn.some((m) => m.includes('[img-alt-missing]'))).toBe(false);
+  expect(info).toContain('1 known issue from seo-baseline.json');
+  expect(info).toContain('1 baseline issue fixed; update the baseline to lock it in');
+});
+
+test('SEO_BASELINE=update writes the sorted problem list and does not fail', async () => {
+  const root = await setup();
+  const { result, info } = await run(root, strict, { SEO_BASELINE: 'update' });
+  await expect(result).resolves.toBeDefined();
+  const text = await readFile(join(root, 'seo-baseline.json'), 'utf8');
+  expect(JSON.parse(text)).toEqual({ version: 1, issues: ALL });
+  expect(text).toBe(`${JSON.stringify({ version: 1, issues: ALL }, null, 2)}\n`);
+  expect(info).toContain('Wrote 3 issues to seo-baseline.json.');
+});
+
+test('update mode overwrites a corrupted baseline instead of failing on it', async () => {
+  const root = await setup('not json');
+  const { result } = await run(root, strict, { SEO_BASELINE: 'update' });
+  await expect(result).resolves.toBeDefined();
+  expect(JSON.parse(await readFile(join(root, 'seo-baseline.json'), 'utf8')).issues).toEqual(ALL);
+});
+
+test('a missing baseline file warns with the command to create it and never writes one', async () => {
+  const root = await setup();
+  const { result, warn } = await run(root, { ...strict, baseline: { path: 'ci/base.json' } });
+  await expect(result).rejects.toThrow(/Build failed/);
+  expect(warn).toContainEqual(expect.stringContaining('ci/base.json not found'));
+  expect(warn).toContainEqual(expect.stringContaining('SEO_BASELINE=update astro build'));
+  await expect(readFile(join(root, 'ci/base.json'), 'utf8')).rejects.toThrow();
+});
+
+test('a corrupted baseline file is a clear error', async () => {
+  for (const bad of ['{oops', '{"version":1,"issues":"x"}', '[]', '{"version":2,"issues":[]}']) {
+    const root = await setup(bad);
+    const { result } = await run(root, strict);
+    await expect(result).rejects.toThrow(/^\[astrosuite-seo\] seo-baseline\.json is not a valid baseline file/);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('migration problems use the old path as the detail id', async () => {
+  const root = await setup(JSON.stringify({ version: 1, issues: ['migration-uncovered||/old/'] }));
+  const { result, info } = await run(root, { baseline: {}, audit: false, linkCheck: false, migration: { urls: ['/old/', '/older/'], failOnMissing: true } });
+  await expect(result).rejects.toThrow(/1 old URL\(s\) not covered/);
+  expect(info).toContain('1 known issue from seo-baseline.json');
+});
+
+test('the baseline option defaults to off and rejects bad values', () => {
+  expect(resolveConfig({ site: { name: 'S' } }, {}, {}).baseline).toBe(false);
+  expect(resolveConfig({ site: { name: 'S' }, baseline: {} }, {}, {}).baseline).toEqual({ path: 'seo-baseline.json', update: false });
+  expect(() => resolveConfig({ site: { name: 'S' }, baseline: { path: '' } }, {}, {})).toThrow(/baseline/);
+});

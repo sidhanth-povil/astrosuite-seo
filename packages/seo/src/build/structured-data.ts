@@ -98,11 +98,11 @@ function checkBlock(json: string, index: number, page: string): Issue[] {
     data = JSON.parse(json);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    return [{ level: 'error', rule: 'structured-data-invalid', page, message: `JSON-LD block ${index + 1} is not valid JSON: ${reason}` }];
+    return [{ level: 'error', rule: 'structured-data-invalid', page, message: `JSON-LD block ${index + 1} is not valid JSON: ${reason}`, detail: `block ${index + 1}` }];
   }
   return entities(data).flatMap((entity) =>
     typesOf(entity).flatMap((type) =>
-      (checkFor(type)?.(entity, type) ?? []).map((message): Issue => ({ level: 'warning', rule: 'structured-data-missing', page, message })),
+      (checkFor(type)?.(entity, type) ?? []).map((message): Issue => ({ level: 'warning', rule: 'structured-data-missing', page, message, detail: message })),
     ),
   );
 }

@@ -195,6 +195,26 @@ A redirect for one host (an absolute `from` like `https://old.example.com/blog/*
 
 Each uncovered path is reported as `Old URL not covered: /x/ (no page and no redirect)`; when everything is covered you get a one-line summary. If no old URLs are found at all (an empty list or file, or a sitemap index whose children were all skipped), you get a warning that nothing was checked. `failOnMissing: true` fails the build instead of only warning, in both cases. Files are only read, never run: `vercel.json` is parsed as JSON, `netlify.toml` with a small line reader, and Astro redirects come from the resolved Astro config. The `urls` file must be inside your project root.
 
+### Baseline mode
+
+Adopting the checks on a site that already has many issues? Turn on baseline mode and the build fails only on problems that are **new**:
+
+```js
+seo({ baseline: {}, audit: { failOnError: true }, linkCheck: { failOnBroken: true } })
+```
+
+Create the baseline once, and commit it:
+
+```sh
+SEO_BASELINE=update astro build
+```
+
+This writes every current problem (audit issues including structured data, broken links, uncovered migration URLs) to `seo-baseline.json` in your project root (sorted, so diffs stay readable) and does not fail the build. Change the file with `baseline: { path: 'ci/seo-baseline.json' }`; the path is relative to the project root.
+
+On later builds, problems listed in the baseline are summarised in one line (`12 known issues from seo-baseline.json`) and never fail the build. New problems are reported as usual, and `failOnError`, `failOnBroken` and `failOnMissing` apply to them only. When baseline problems are gone you get `3 baseline issues fixed; update the baseline to lock them in`: run the update command again so they cannot come back unnoticed.
+
+The baseline file is only written with `SEO_BASELINE=update`. If it is missing you get a warning with that command; if it is not a valid baseline file the build stops with an error saying so. Each problem is stored as `<rule>|<page>|<detail>` (for example `broken-link|/blog/|/old-post/` or `title-long|/about/|`), so changing a count in a message, like a title's length, does not make it a new problem.
+
 ## Options
 
 | Option | Default | |
@@ -210,6 +230,7 @@ Each uncovered path is reported as `Old URL not covered: /x/ (no page and no red
 | `linkCheck` | on, warn only | `false` or `{ failOnBroken, ignore }` |
 | `audit` | on, warn only | `false` or `{ failOnError, minWords }` |
 | `migration` | off | `{ urls, failOnMissing }`: old URLs that must keep a page or a redirect |
+| `baseline` | off | `{}` or `{ path }`: fail only on problems not in the baseline file (`SEO_BASELINE=update` writes it) |
 
 Works with Astro 5 and later.
 

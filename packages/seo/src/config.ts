@@ -44,6 +44,8 @@ export const optionsSchema = z.object({
   migration: z
     .union([off, z.object({ urls: z.union([z.array(z.string()), z.string().min(1)]), failOnMissing: z.boolean().default(false) })])
     .default(false),
+  /** Off unless set: `{}` compares against seo-baseline.json in the project root. */
+  baseline: z.union([off, z.object({ path: z.string().min(1).default('seo-baseline.json') })]).default(false),
 });
 
 /** Options for the astrosuite-seo integration. Every feature is on by default; pass `false` to turn one off. */
@@ -80,11 +82,19 @@ export interface SeoOptions {
    * `urls` is a list of old URLs/paths, or a sitemap XML or text file path relative to the project root.
    */
   migration?: false | { urls: string[] | string; failOnMissing?: boolean };
+  /**
+   * Baseline mode (off by default): problems listed in the baseline file are "known" and never fail the build,
+   * so only new problems are reported and fail. `path` is relative to the project root (default `seo-baseline.json`).
+   * Create or refresh the file by building with `SEO_BASELINE=update`.
+   */
+  baseline?: false | { path?: string };
 }
 type Parsed = z.output<typeof optionsSchema>;
 
-export interface ResolvedConfig extends Omit<Parsed, 'site' | 'indexable'> {
+export interface ResolvedConfig extends Omit<Parsed, 'site' | 'indexable' | 'baseline'> {
   url?: string;
+  /** `update` is true when the build runs with `SEO_BASELINE=update`. */
+  baseline: false | { path: string; update: boolean };
   indexable: boolean;
   site: Parsed['site'] & { name: string; titleTemplate: string };
 }
@@ -95,11 +105,12 @@ export function resolveConfig(options: SeoOptions = {}, astro: { site?: string }
     const issues = result.error.issues.map((i) => `  - ${i.path.join('.') || '(root)'}: ${i.message}`).join('\n');
     throw new Error(`[astrosuite-seo] Invalid options:\n${issues}`);
   }
-  const { site, indexable, ...features } = result.data;
+  const { site, indexable, baseline, ...features } = result.data;
   const name = site.name ?? (astro.site ? new URL(astro.site).hostname : undefined);
   if (!name) throw new Error('[astrosuite-seo] Set `site.name` in the integration options, or `site` in astro.config.');
   return {
     ...features,
+    baseline: baseline === false ? false : { ...baseline, update: env.SEO_BASELINE === 'update' },
     url: astro.site,
     indexable: indexable ?? isIndexable(env),
     site: { ...site, name, titleTemplate: site.titleTemplate ?? `%s | ${name}` },

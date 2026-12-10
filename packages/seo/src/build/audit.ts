@@ -27,6 +27,8 @@ export interface Issue {
   rule: Rule;
   page: string;
   message: string;
+  /** Tells apart several issues of one rule on one page (stable across builds, no counts); unset for page-level rules. */
+  detail?: string;
 }
 
 export interface AuditOptions {
