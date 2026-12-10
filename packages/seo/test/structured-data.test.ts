@@ -11,8 +11,8 @@ const messages = (...data: unknown[]) => check(...data).map((i) => i.message);
 
 describe('extraction', () => {
   test('collects every ld+json block and ignores other scripts', () => {
-    const p = pageWith(ld('{"a":1}'), '<script>var x = 1</script>', '<script type="application/json">{}</script>', ld('[]'));
-    expect(p.jsonLd).toEqual(['{"a":1}', '[]']);
+    const p = pageWith(ld('{"a":1}'), '<script>var x = 1</script>', '<script type="application/json">{}</script>', ld('[]'), '<script type=" Application/LD+JSON ">{"a":2}</script>');
+    expect(p.jsonLd).toEqual(['{"a":1}', '[]', '{"a":2}']);
   });
 
   test('invalid JSON is an error', () => {
@@ -40,6 +40,7 @@ describe('entity walking', () => {
   test('@type may be an array, a schema.org URL, and unknown types are ignored', () => {
     expect(messages({ '@type': ['Thing', 'Organization'], name: 'A' })).toEqual(['Organization is missing url']);
     expect(messages({ '@type': 'https://schema.org/Organization', url: 'https://a.test' })).toEqual(['Organization is missing name']);
+    expect(messages({ '@type': ' Organization ', name: 'A' })).toEqual(['Organization is missing url']);
     expect(messages({ '@type': 'WebSite' }, { '@type': 'Recipe' }, { name: 'no type' }, 42, null)).toEqual([]);
   });
 
