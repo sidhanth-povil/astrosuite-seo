@@ -1,6 +1,6 @@
 {
   "name": "astrosuite-seo",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "All-in-one SEO for Astro: meta tags, robots.txt, sitemap, schema.org, llms.txt and link checking in one integration.",
   "type": "module",
   "license": "MIT",
