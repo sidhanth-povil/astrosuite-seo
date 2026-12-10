@@ -24,6 +24,21 @@ describe('rule ids', () => {
   });
 });
 
+describe('title-long and description-length', () => {
+  test('carry their own rule ids', () => {
+    const p = parsePage('/', `<html lang="en"><head><title>${'T'.repeat(61)}</title><meta name="description" content="${'d'.repeat(20)}"></head><body><h1>H</h1></body></html>`);
+    expect(rules([p]).map((i) => i.rule).sort()).toEqual(['description-length', 'title-long']);
+  });
+});
+
+describe('thin-content with code blocks', () => {
+  test('counts only the text inside Shiki-highlighted <pre>, not its markup', () => {
+    const line = '<span class="line"><span style="color:#F97583">const</span><span style="color:#E1E4E8"> x </span></span>';
+    const p = parsePage('/', `<html><body><p>one two three</p><pre class="astro-code" style="background-color:#24292e" tabindex="0"><code>${line}\n${line}</code></pre></body></html>`);
+    expect(p.wordCount).toBe(7);
+  });
+});
+
 describe('description-truncated', () => {
   test.each(['Read more about our band and what we do...', 'Read more about our band and what we do…', 'Read more about our band and what we do […]'])(
     'flags %j',

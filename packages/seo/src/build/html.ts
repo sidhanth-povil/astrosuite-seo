@@ -17,6 +17,9 @@ export interface Page {
   wordCount: number;
 }
 
+// Leave `pre` out of node-html-parser's default raw-text elements so Shiki code blocks parse as markup, not text.
+const RAW_TEXT = { script: true, noscript: true, style: true };
+
 const HIDDEN = new Set(['script', 'style', 'noscript', 'template', 'nav', 'header', 'footer', 'head']);
 
 function visibleText(node: Node): string {
@@ -32,7 +35,7 @@ function countWords(root: HTMLElement): number {
 const text = (value: string | undefined) => value?.trim() || undefined;
 
 export function parsePage(path: string, html: string): Page {
-  const root = parse(html);
+  const root = parse(html, { blockTextElements: RAW_TEXT });
   const meta = (name: string) => text(root.querySelector(`meta[name="${name}"]`)?.getAttribute('content'));
   return {
     path,

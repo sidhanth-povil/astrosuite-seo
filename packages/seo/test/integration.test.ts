@@ -44,6 +44,13 @@ describe('astrosuite-seo integration', () => {
     expect(xml).not.toContain('/broken/');
   }, 60_000);
 
+  test('leaves noindex pages out of the sitemap when llms, linkCheck and audit are off', async () => {
+    const read = await buildFixture('sitemap-only', { indexable: true, llms: false, linkCheck: false, audit: false });
+    const xml = await read('sitemap-0.xml');
+    expect(xml).toContain('<loc>https://example.com/seo/</loc>');
+    expect(xml).not.toContain('/hidden/');
+  }, 60_000);
+
   test('reports the deeper audit rules during a real build', async () => {
     const lines: string[] = [];
     const capture = (chunk: unknown) => { lines.push(String(chunk)); return true; };
