@@ -27,6 +27,16 @@ export function problemKey(rule: string, page: string, detail = ''): string {
   return `${rule}|${page}|${detail}`;
 }
 
+/** Numbers repeats (`key#2`, `key#3`) so a second identical problem on a page is still new; the first keeps the plain key. */
+export function numberRepeats(keys: readonly string[]): string[] {
+  const counts = new Map<string, number>();
+  return keys.map((key) => {
+    const n = (counts.get(key) ?? 0) + 1;
+    counts.set(key, n);
+    return n === 1 ? key : `${key}#${n}`;
+  });
+}
+
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** The baseline's keys; undefined when the file does not exist. A file that is not a valid baseline is an error. */

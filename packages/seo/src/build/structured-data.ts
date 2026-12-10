@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Issue } from './audit';
 import type { Page } from './html';
 
@@ -92,13 +93,16 @@ function entities(value: unknown): Entity[] {
   return [value, ...entities(value['@graph'])];
 }
 
+/** Baseline detail of a block: a short hash of its text, so adding or moving other blocks does not change it. */
+const blockId = (json: string) => `block ${createHash('sha256').update(json.trim()).digest('hex').slice(0, 8)}`;
+
 function checkBlock(json: string, index: number, page: string): Issue[] {
   let data: unknown;
   try {
     data = JSON.parse(json);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    return [{ level: 'error', rule: 'structured-data-invalid', page, message: `JSON-LD block ${index + 1} is not valid JSON: ${reason}`, detail: `block ${index + 1}` }];
+    return [{ level: 'error', rule: 'structured-data-invalid', page, message: `JSON-LD block ${index + 1} is not valid JSON: ${reason}`, detail: blockId(json) }];
   }
   return entities(data).flatMap((entity) =>
     typesOf(entity).flatMap((type) =>

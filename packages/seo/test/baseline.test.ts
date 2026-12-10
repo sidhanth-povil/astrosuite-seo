@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -45,7 +45,7 @@ test('keys leave out messages with counts and use a stable detail id', () => {
   expect(problemKey('img-alt-missing', '/a/')).toBe('img-alt-missing|/a/|');
   expect(problemKey('broken-link', '/a/', '/b/')).toBe('broken-link|/a/|/b/');
   const issues = checkStructuredData(page('/p/', { jsonLd: ['{bad', '{"@type":"Event"}'] }));
-  expect(issues.map((i) => i.detail)).toEqual(['block 1', 'Event is missing name', 'Event is missing startDate', 'Event is missing location']);
+  expect(issues.map((i) => i.detail)).toEqual([expect.stringMatching(/^block [0-9a-f]{8}$/), 'Event is missing name', 'Event is missing startDate', 'Event is missing location']);
 });
 
 test('known problems never fail the build; one info line counts them', async () => {
@@ -57,7 +57,7 @@ test('known problems never fail the build; one info line counts them', async () 
 });
 
 test('new problems are reported and fail; fixed baseline entries are counted', async () => {
-  const original = JSON.stringify({ version: 1, issues: ['img-alt-missing|/|a.png', 'title-missing|/gone/|'] });
+  const original = JSON.stringify({ version: 1, issues: ['img-alt-missing|/|a.png', 'title-missing|/gone/|', 'title-missing|/old/|'] });
   const root = await setup(original);
   const { result, info, warn } = await run(root, strict);
   await expect(result).rejects.toThrow(/Build failed: 1 broken link\(s\), 1 SEO error\(s\)/);
@@ -66,6 +66,15 @@ test('new problems are reported and fail; fixed baseline entries are counted', a
   expect(warn).toContain('Broken link on /: /missing/');
   expect(warn.some((m) => m.includes('[img-alt-missing]'))).toBe(false);
   expect(info).toContain('1 known issue from seo-baseline.json');
+  // 1 known and 2 gone, so a swapped "known" and "fixed" filter gives different numbers.
+  expect(info).toContain('2 baseline issues fixed; update the baseline to lock them in');
+});
+
+test('one fixed baseline entry uses the singular', async () => {
+  const root = await setup(JSON.stringify({ version: 1, issues: [...ALL, 'title-missing|/gone/|'] }));
+  const { result, info } = await run(root, strict);
+  await expect(result).resolves.toBeDefined();
+  expect(info).toContain('3 known issues from seo-baseline.json');
   expect(info).toContain('1 baseline issue fixed; update the baseline to lock it in');
 });
 
@@ -105,8 +114,12 @@ test('a corrupted baseline file is a clear error', async () => {
 });
 
 /** Writes the baseline from `before`, then checks `after` against it. */
-async function baselineThenRebuild(before: string, after: string) {
+async function baselineThenRebuild(before: string, after: string, pages: Record<string, string> = {}) {
   const root = await setup(undefined, before);
+  for (const [path, html] of Object.entries(pages)) {
+    await mkdir(join(root, path), { recursive: true });
+    await writeFile(join(root, path, 'index.html'), html);
+  }
   await (await run(root, strict, { SEO_BASELINE: 'update' })).result;
   await writeFile(join(root, 'index.html'), after);
   const { result, warn } = await run(root, strict);
@@ -129,6 +142,52 @@ test('a canonical that moves to another missing page is a new problem', async ()
   const canonical = (to: string) => HTML.replace('<title>', `<link rel="canonical" href="${to}"><title>`);
   const warn = await baselineThenRebuild(canonical('/gone/'), canonical('/other-gone/'));
   expect(warn).toContainEqual(expect.stringContaining('[canonical-target]'));
+});
+
+test('a canonical that moves from one noindex page to another is a new problem', async () => {
+  const canonical = (to: string) => HTML.replace('<title>', `<link rel="canonical" href="${to}"><title>`);
+  const noindex = '<html lang="en"><head><meta name="robots" content="noindex"><title>N</title></head><body></body></html>';
+  const warn = await baselineThenRebuild(canonical('/a/'), canonical('/b/'), { a: noindex, b: noindex });
+  expect(warn).toContainEqual(expect.stringContaining('/b/, which is noindex [canonical-target]'));
+});
+
+test('fixing one of two known images without alt is not a new problem', async () => {
+  const two = HTML.replace('<img src="a.png">', '<img src="a.png"><img src="b.png">');
+  expect(await baselineThenRebuild(two, HTML.replace('a.png', 'b.png'))).toEqual([]);
+});
+
+test('fixing one of two known filename alts is not a new problem', async () => {
+  const img = (alt: string) => `<img src="a.png" alt="${alt}">`;
+  const warn = await baselineThenRebuild(HTML.replace('<img src="a.png">', img('IMG_1') + img('IMG_2')), HTML.replace('<img src="a.png">', img('IMG_2')));
+  expect(warn).toEqual([]);
+});
+
+test('swapping one of two known images reports only the swapped-in one as new', async () => {
+  const two = (x: string) => HTML.replace('<img src="a.png">', `<img src="${x}"><img src="b.png">`);
+  const warn = await baselineThenRebuild(two('a.png'), two('c.png'));
+  expect(warn).toHaveLength(1);
+  expect(warn[0]).toContain('c.png');
+});
+
+const LD = (json: string) => `<script type="application/ld+json">${json}</script>`;
+const withLd = (...blocks: string[]) => HTML.replace('</head>', `${blocks.join('')}</head>`);
+
+test('a valid JSON-LD block added before a known invalid one keeps it known', async () => {
+  const bad = LD('{"@type": oops}');
+  const good = LD('{"@type":"Organization","name":"S","url":"https://x.test"}');
+  expect(await baselineThenRebuild(withLd(bad), withLd(good, bad))).toEqual([]);
+});
+
+test('a second invalid JSON-LD block, even an identical one, is a new problem', async () => {
+  const bad = LD('{"@type": oops}');
+  const warn = await baselineThenRebuild(withLd(bad), withLd(bad, bad));
+  expect(warn).toContainEqual(expect.stringContaining('[structured-data-invalid]'));
+});
+
+test('a second entity with the same missing property is a new problem', async () => {
+  const event = LD('{"@type":"Event","name":"E","location":"x"}');
+  const warn = await baselineThenRebuild(withLd(event), withLd(event, event));
+  expect(warn).toContainEqual(expect.stringContaining('Event is missing startDate'));
 });
 
 test('unchanged pages produce no new problems after an update', async () => {

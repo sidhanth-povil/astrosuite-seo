@@ -29,6 +29,8 @@ export interface Issue {
   message: string;
   /** Tells apart several issues of one rule on one page (stable across builds, no counts); unset for page-level rules. */
   detail?: string;
+  /** For an issue that sums up several items (e.g. images): one baseline detail per item, used instead of `detail`. */
+  details?: readonly string[];
 }
 
 export interface AuditOptions {
@@ -55,13 +57,11 @@ const FILENAME_ALT = [
 
 const isFilenameAlt = (alt: string) => FILENAME_ALT.some((re) => re.test(alt));
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-/** Baseline detail for a per-page rule that covers several images: one more image gives a new key. */
-const listDetail = (items: readonly string[]) => [...items].sort().join(', ');
 
 function checkPage(p: Page, options: AuditOptions): Issue[] {
   const issues: Issue[] = [];
-  const add = (level: Issue['level'], rule: Rule, message: string, detail?: string) =>
-    issues.push({ level, rule, page: p.path, message, ...(detail === undefined ? {} : { detail }) });
+  const add = (level: Issue['level'], rule: Rule, message: string, details?: readonly string[]) =>
+    issues.push({ level, rule, page: p.path, message, ...(details === undefined ? {} : { details }) });
 
   if (!p.title) add('error', 'title-missing', 'Missing <title>');
   else if (p.title.length > TITLE_MAX) add('warning', 'title-long', `Title is ${p.title.length} characters (keep under ${TITLE_MAX})`);
@@ -79,12 +79,12 @@ function checkPage(p: Page, options: AuditOptions): Issue[] {
   if (!p.lang) add('warning', 'lang-missing', 'Missing lang on <html>');
   if (p.imagesWithoutAlt.length) {
     const n = p.imagesWithoutAlt.length;
-    add('warning', 'img-alt-missing', `${plural(n, 'image')} without alt text: ${p.imagesWithoutAlt.slice(0, 3).join(', ')}`, listDetail(p.imagesWithoutAlt));
+    add('warning', 'img-alt-missing', `${plural(n, 'image')} without alt text: ${p.imagesWithoutAlt.slice(0, 3).join(', ')}`, p.imagesWithoutAlt);
   }
   const fileAlts = p.imageAlts.filter(isFilenameAlt);
   if (fileAlts.length) {
     const quoted = fileAlts.slice(0, 3).map((alt) => `"${alt}"`).join(', ');
-    add('warning', 'img-alt-filename', `${plural(fileAlts.length, 'image')} with a file or layer name as alt text: ${quoted}`, listDetail(fileAlts));
+    add('warning', 'img-alt-filename', `${plural(fileAlts.length, 'image')} with a file or layer name as alt text: ${quoted}`, fileAlts);
   }
   if (options.minWords !== false && p.wordCount < options.minWords)
     add('warning', 'thin-content', `Only ${plural(p.wordCount, 'word')} of content (aim for at least ${options.minWords})`);

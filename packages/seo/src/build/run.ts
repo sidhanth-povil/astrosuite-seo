@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import type { AstroIntegrationLogger } from 'astro';
 import type { ResolvedConfig } from '../config';
 import { auditPages, type Issue } from './audit';
-import { openBaseline, problemKey } from './baseline';
+import { numberRepeats, openBaseline, problemKey } from './baseline';
 import { parsePage, type Page } from './html';
 import { findBrokenLinks } from './links';
 import { buildLlmsFullTxt, buildLlmsTxt, llmsPages, type LlmsSite } from './llms';
@@ -32,6 +32,14 @@ async function readSite(dir: URL) {
 function report(logger: AstroIntegrationLogger, lines: string[]) {
   lines.slice(0, MAX_LISTED).forEach((line) => logger.warn(line));
   if (lines.length > MAX_LISTED) logger.warn(`...and ${lines.length - MAX_LISTED} more`);
+}
+
+/** Baseline keys of each issue: one per item for multi-item issues, with identical keys numbered apart. */
+function auditKeys(issues: readonly Issue[]): string[][] {
+  const raw = issues.map((i) => (i.details ?? [i.detail]).map((detail) => problemKey(i.rule, i.page, detail)));
+  const numbered = numberRepeats(raw.flat());
+  let next = 0;
+  return raw.map((keys) => keys.map(() => numbered[next++]));
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -99,7 +107,6 @@ export async function runBuildChecks(
   const failures: string[] = [];
   if (config.baseline !== false && !project) throw new Error('[astrosuite-seo] Baseline mode needs the Astro project paths.');
   const baseline = await openBaseline(config.baseline, project?.root ?? '', logger);
-  const issueKey = (i: Issue) => problemKey(i.rule, i.page, i.detail);
 
   if (config.llms !== false) {
     if (!config.url) logger.warn('Set `site` in astro.config to generate llms.txt.');
@@ -123,7 +130,9 @@ export async function runBuildChecks(
 
   if (config.audit !== false) {
     const all = auditPages(pages, { minWords: config.audit.minWords, base, site: config.url });
-    const issues = all.filter((i) => baseline.isNew(issueKey(i)));
+    const keys = auditKeys(all);
+    // Every key must be recorded (no short-circuit), or a still-present known item would count as fixed.
+    const issues = all.filter((_, n) => keys[n].map((key) => baseline.isNew(key)).includes(true));
     report(logger, issues.map((i) => `${i.level === 'error' ? 'Error' : 'Warning'} on ${i.page}: ${i.message} [${i.rule}]`));
     const errors = issues.filter((i) => i.level === 'error').length;
     if (!all.length) logger.info(`SEO audit passed for ${pages.length} page${pages.length === 1 ? '' : 's'}.`);
