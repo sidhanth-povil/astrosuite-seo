@@ -125,12 +125,30 @@ After the build, each indexable page is checked. Every finding has a stable rule
 | `orphan-page` | warning | no other page links here (never the home page or 404) |
 | `canonical-target` | warning | the canonical URL points to a page on this site that wasn't built, or is `noindex` |
 | `title-duplicate`, `description-duplicate` | warning | same title or description as another page |
+| `structured-data-invalid` | error | a `<script type="application/ld+json">` block that is not valid JSON |
+| `structured-data-missing` | warning | a JSON-LD entity missing a property Google needs for rich results (see below) |
 
 ```js
 seo({ site, audit: { failOnError: true, minWords: 300 } })
 ```
 
 `failOnError: true` fails the build on errors. `minWords` defaults to 150; set it to `false` to skip the thin-content check.
+
+#### Structured data checks
+
+Every JSON-LD block is parsed, and each top-level entity (including arrays and `@graph`) is checked against Google's rich-result requirements. `@type` can be a string or an array; other types are ignored.
+
+| Type | Needs |
+|---|---|
+| `Organization` | `name`, `url` |
+| `LocalBusiness` and subtypes (`Restaurant`, `Dentist`, `Hotel`, any `...Business` or `...Store`) | `name`, `address` |
+| `Article`, `BlogPosting`, `NewsArticle` | `headline`; `image` and `datePublished` are recommended and warned about too |
+| `BreadcrumbList` | `itemListElement`, each with `position`, `name`, and an `item` URL (except the last) |
+| `FAQPage` | `mainEntity` questions, each with `name` and `acceptedAnswer.text` |
+| `Product` | `name`, plus one of `offers`, `review` or `aggregateRating` |
+| `Event` | `name`, `startDate`, `location` |
+
+The `astrosuite-seo/schema` builders pass these checks when you give them the fields above.
 
 ## Options
 

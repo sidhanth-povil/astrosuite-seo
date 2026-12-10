@@ -15,6 +15,8 @@ export interface Page {
   imageAlts: string[];
   /** Visible words in <body>, leaving out scripts, styles, navigation, header and footer. */
   wordCount: number;
+  /** Raw text of every `<script type="application/ld+json">` block, in page order. */
+  jsonLd: string[];
 }
 
 // Leave `pre` out of node-html-parser's default raw-text elements so Shiki code blocks parse as markup, not text.
@@ -48,6 +50,8 @@ function countWords(root: HTMLElement): number {
   return visibleText(root).split(/\s+/).filter(Boolean).length;
 }
 
+const isJsonLd = (script: HTMLElement) => script.getAttribute('type')?.trim().toLowerCase() === 'application/ld+json';
+
 const text = (value: string | undefined) => value?.trim() || undefined;
 
 export function parsePage(path: string, html: string): Page {
@@ -65,5 +69,6 @@ export function parsePage(path: string, html: string): Page {
     imagesWithoutAlt: root.querySelectorAll('img').filter((img) => !img.hasAttribute('alt')).map((img) => img.getAttribute('src') ?? ''),
     imageAlts: root.querySelectorAll('img').flatMap((img) => text(img.getAttribute('alt')) ?? []),
     wordCount: countWords(root.querySelector('body') ?? root),
+    jsonLd: root.querySelectorAll('script').filter(isJsonLd).map((s) => s.rawText),
   };
 }

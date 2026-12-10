@@ -14,6 +14,22 @@ async function buildFixture(name: string, options: Opts, site: string | null = '
   return (file: string) => readFile(`${outDir(name)}${file}`, 'utf8');
 }
 
+/** Builds the basic fixture with the audit on and returns everything it logged. */
+async function buildOutput(name: string): Promise<string> {
+  const lines: string[] = [];
+  const capture = (chunk: unknown) => { lines.push(String(chunk)); return true; };
+  const out = vi.spyOn(process.stdout, 'write').mockImplementation(capture);
+  const err = vi.spyOn(process.stderr, 'write').mockImplementation(capture);
+  const log = vi.spyOn(console, 'log').mockImplementation((...a) => { lines.push(a.join(' ')); });
+  const warn = vi.spyOn(console, 'warn').mockImplementation((...a) => { lines.push(a.join(' ')); });
+  try {
+    await build({ root, outDir: outDir(name), site: 'https://example.com', logLevel: 'warn', integrations: [seo({ site: { name: 'Fixture' }, indexable: true })] });
+  } finally {
+    [out, err, log, warn].forEach((s) => s.mockRestore());
+  }
+  return lines.join('');
+}
+
 describe('astrosuite-seo integration', () => {
   afterEach(async () => {
     await rm(fileURLToPath(new URL('./fixtures/basic/.astro/', import.meta.url)), { recursive: true, force: true });
@@ -59,22 +75,18 @@ describe('astrosuite-seo integration', () => {
   }, 60_000);
 
   test('reports the deeper audit rules during a real build', async () => {
-    const lines: string[] = [];
-    const capture = (chunk: unknown) => { lines.push(String(chunk)); return true; };
-    const out = vi.spyOn(process.stdout, 'write').mockImplementation(capture);
-    const err = vi.spyOn(process.stderr, 'write').mockImplementation(capture);
-    const log = vi.spyOn(console, 'log').mockImplementation((...a) => { lines.push(a.join(' ')); });
-    const warn = vi.spyOn(console, 'warn').mockImplementation((...a) => { lines.push(a.join(' ')); });
-    try {
-      await build({ root, outDir: outDir('rules'), site: 'https://example.com', logLevel: 'warn', integrations: [seo({ site: { name: 'Fixture' }, indexable: true })] });
-    } finally {
-      [out, err, log, warn].forEach((s) => s.mockRestore());
-    }
-    const output = lines.join('');
+    const output = await buildOutput('rules');
     expect(output).toMatch(/Warning on \/seo\/: .*\[orphan-page\]/);
     expect(output).toMatch(/Warning on \/canonical\/: .*\/hidden\/.*\[canonical-target\]/);
     expect(output).toMatch(/\[thin-content\]/);
     expect(output).not.toMatch(/Warning on \/: .*\[orphan-page\]/);
+  }, 60_000);
+
+  test('reports invalid and incomplete JSON-LD during a real build', async () => {
+    const output = await buildOutput('structured');
+    expect(output).toMatch(/Error on \/structured\/: JSON-LD block 1 is not valid JSON.*\[structured-data-invalid\]/);
+    expect(output).toMatch(/Warning on \/structured\/: Event is missing location \[structured-data-missing\]/);
+    expect(output).not.toMatch(/Warning on \/: .*\[structured-data-missing\]/);
   }, 60_000);
 
   test('skips the sitemap without a site URL', async () => {

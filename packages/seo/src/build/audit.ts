@@ -1,4 +1,5 @@
 import type { Page } from './html';
+import { checkStructuredData } from './structured-data';
 import { canonicalTargets, duplicates, orphanPages } from './site-rules';
 
 export type Rule =
@@ -16,7 +17,9 @@ export type Rule =
   | 'orphan-page'
   | 'canonical-target'
   | 'title-duplicate'
-  | 'description-duplicate';
+  | 'description-duplicate'
+  | 'structured-data-invalid'
+  | 'structured-data-missing';
 
 export interface Issue {
   level: 'error' | 'warning';
@@ -88,7 +91,7 @@ export function auditPages(pages: Page[], options: AuditOptions): Issue[] {
   const indexable = pages.filter((p) => !p.noindex);
   const base = options.base ?? '/';
   return [
-    ...indexable.flatMap((p) => checkPage(p, options)),
+    ...indexable.flatMap((p) => [...checkPage(p, options), ...checkStructuredData(p)]),
     ...orphanPages(pages, base, options.site),
     ...canonicalTargets(pages, base, options.site),
     ...duplicates(indexable, 'title', 'title-duplicate'),

@@ -15,7 +15,7 @@ describe('parsePage', () => {
     ));
     expect(p).toMatchObject({
       path: '/about/', title: 'About', description: 'Desc', canonical: 'https://x.test/about/', lang: 'en', noindex: true, h1Count: 1,
-      links: ['/faq/', 'https://other.test/', '#top', 'mailto:a@b.c'], imagesWithoutAlt: ['/b.png'], imageAlts: ['A'], wordCount: 5,
+      links: ['/faq/', 'https://other.test/', '#top', 'mailto:a@b.c'], imagesWithoutAlt: ['/b.png'], imageAlts: ['A'], wordCount: 5, jsonLd: [],
     });
   });
 
