@@ -6,3 +6,4 @@
 
 - `*` and a trailing `$` work as wildcards, so `disallow: ['/drafts/*']` keeps `/drafts/` pages out of the sitemap and `llms.txt` as well as out of robots.txt.
 - Paths with non-ASCII characters match whether you write the rule plainly (`/café/`) or percent-encoded (`/caf%C3%A9/`).
+- `robots.disallow` and `robots.sitemap` values with a line break or other control character are now rejected with a clear `[astrosuite-seo]` error, instead of writing extra, unintended lines into robots.txt.

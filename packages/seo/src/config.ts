@@ -2,6 +2,9 @@ import { z } from 'astro/zod';
 import { isIndexable, type ContentSignal, type Env } from './robots';
 
 const path = z.string().startsWith('/', { message: 'Paths must start with /' });
+/** A robots.txt value: a line break in it would start a directive of its own. */
+const robotsValue = (schema: z.ZodString) =>
+  schema.regex(/^[^\x00-\x1F\x7F]*$/, { message: 'Must not contain line breaks or other control characters' });
 
 const siteSchema = z.object({
   name: z.string().min(1).optional(),
@@ -24,8 +27,8 @@ export const optionsSchema = z.object({
   indexable: z.boolean().optional(),
   robots: feature(
     z.object({
-      disallow: z.array(path).default([]),
-      sitemap: z.string().default('sitemap-index.xml'),
+      disallow: z.array(robotsValue(path)).default([]),
+      sitemap: robotsValue(z.string()).default('sitemap-index.xml'),
       contentSignal: z.object({ search: z.boolean(), aiInput: z.boolean(), aiTrain: z.boolean() }).partial().strict().optional(),
       blockAiTraining: z.boolean().default(false),
     }),

@@ -75,6 +75,14 @@ describe('resolveConfig', () => {
     expect(() => resolveConfig({ site: { name: 'Example' }, robots: { disallow: ['admin'] } }, astro, {})).toThrow(/start with \//);
   });
 
+  test('rejects robots values with line breaks or other control characters (SEC-6)', () => {
+    const robots = (r: object) => () => resolveConfig({ site: { name: 'Example' }, robots: r }, astro, {});
+    expect(robots({ disallow: ['/a\nUser-agent: evil'] })).toThrow(/\[astrosuite-seo\][\s\S]*robots\.disallow\.0: .*control characters/);
+    expect(robots({ disallow: ['/a\tb'] })).toThrow(/robots\.disallow\.0/);
+    expect(robots({ sitemap: 'sitemap.xml\r\nDisallow: /' })).toThrow(/robots\.sitemap: .*control characters/);
+    expect(robots({ disallow: ['/café/'], sitemap: 'sitemap-index.xml' })).not.toThrow();
+  });
+
   test('migration is off by default and needs urls when on', () => {
     expect(resolveConfig({ site: { name: 'Example' } }, astro, {}).migration).toBe(false);
     expect(resolveConfig({ site: { name: 'Example' }, migration: { urls: 'old.txt' } }, astro, {}).migration).toEqual({ urls: 'old.txt', failOnMissing: false });
