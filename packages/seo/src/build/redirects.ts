@@ -61,18 +61,64 @@ export function parseRedirectsFile(text: string): RegExp[] {
     .map(([from]) => hostPattern(from!, '_redirects'));
 }
 
+/** The index just past the `)` closing the `(` at `open` (escapes and nesting respected), or -1 when unbalanced. */
+function groupEnd(source: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < source.length; i++) {
+    if (source[i] === '\\') i++;
+    else if (source[i] === '(') depth++;
+    else if (source[i] === ')' && --depth === 0) return i + 1;
+  }
+  return -1;
+}
+
+/** One `:param[(regex)][*+?]` token starting at `i`, as regex source, and where it ends. */
+function vercelParam(source: string, i: number): { regex: string; end: number } {
+  const name = /^:\w+/.exec(source.slice(i))![0];
+  let end = i + name.length;
+  let group: string | undefined;
+  if (source[end] === '(') {
+    const close = groupEnd(source, end);
+    if (close === -1) throw new Error('unbalanced group');
+    group = source.slice(end + 1, close - 1);
+    end = close;
+  }
+  const mod = /[*+?]/.test(source[end] ?? '') ? source[end++] : undefined;
+  const one = group === undefined ? '[^/]+' : `(?:${group})`;
+  if (mod === '*') return { regex: group === undefined ? '.*' : `${one}*`, end };
+  if (mod === '+') return { regex: group === undefined ? '.+' : `${one}+`, end };
+  return { regex: mod === '?' ? `(?:${one})?` : one, end };
+}
+
 /** A vercel.json `source` (path-to-regexp): `:param`, `:param*`, `:param+`, `:param?`, `:param(regex)` and `(regex)` groups. */
 function vercelPattern(source: string, host: string | undefined): RegExp {
-  const token = /:(\w+)(\([^)]*\))?([*+?])?|\(([^)]*)\)|[.*+?^${}()|[\]\\]/g;
-  const regex = source.replace(token, (t, name?: string, group?: string, mod?: string, bare?: string) => {
-    if (bare !== undefined) return `(?:${bare})`;
-    if (name === undefined) return escape(t);
-    const one = group ? `(?:${group.slice(1, -1)})` : '[^/]+';
-    if (mod === '*') return group ? `${one}*` : '.*';
-    if (mod === '+') return group ? `${one}+` : '.+';
-    return mod === '?' ? `${one}?` : one;
-  });
+  let regex = '';
+  for (let i = 0; i < source.length; ) {
+    if (source[i] === ':' && /\w/.test(source[i + 1] ?? '')) {
+      const param = vercelParam(source, i);
+      regex += param.regex;
+      i = param.end;
+    } else if (source[i] === '(') {
+      const close = groupEnd(source, i);
+      if (close === -1) throw new Error('unbalanced group');
+      regex += `(?:${source.slice(i + 1, close - 1)})`;
+      i = close;
+    } else {
+      regex += escape(source[i]!);
+      i++;
+    }
+  }
   return compile(source, onHost(host, regex), 'vercel.json');
+}
+
+/** A source that cannot be read covers nothing: warn and skip it rather than fail the build over one rule. */
+function tryVercelPattern(source: string, host: string | undefined, warn: (message: string) => void): RegExp[] {
+  try {
+    return [vercelPattern(source, host)];
+  } catch {
+    warn(`[astrosuite-seo] Skipped vercel.json redirect source "${source}": it could not be read, so it covers no old URL.`);
+    return [];
+  }
 }
 
 interface VercelRedirect {
@@ -88,7 +134,7 @@ function vercelHost(has: unknown): string | undefined {
 }
 
 /** vercel.json `redirects[].source` (and its `has` host condition), parsed as JSON. */
-export function parseVercelJson(text: string): RegExp[] {
+export function parseVercelJson(text: string, warn: (message: string) => void = () => {}): RegExp[] {
   let json: unknown;
   try {
     json = JSON.parse(text);
@@ -100,7 +146,7 @@ export function parseVercelJson(text: string): RegExp[] {
   return redirects
     .map((r: unknown) => (r ?? {}) as VercelRedirect)
     .filter((r): r is VercelRedirect & { source: string } => typeof r.source === 'string')
-    .map((r) => vercelPattern(r.source, vercelHost(r.has)));
+    .flatMap((r) => tryVercelPattern(r.source, vercelHost(r.has), warn));
 }
 
 interface TomlRedirect {

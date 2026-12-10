@@ -71,6 +71,15 @@ describe('loadOldPaths', () => {
     await expect(loadOldPaths('i0.xml', root, noop)).rejects.toThrow(/nest deeper than 5 levels/);
   });
 
+  test('a remote index child is read from a local copy with the same file name next to the index (MIG-V2)', async () => {
+    await mkdir(join(root, 'old'));
+    await writeFile(join(root, 'old/index.xml'), '<sitemapindex><sitemap><loc>https://old.test/sitemap-0.xml?v=2</loc></sitemap></sitemapindex>');
+    await writeFile(join(root, 'old/sitemap-0.xml'), '<urlset><url><loc>https://old.test/p/</loc></url></urlset>');
+    const warnings: string[] = [];
+    expect(await loadOldPaths('old/index.xml', root, (m) => warnings.push(m))).toEqual(['/p/']);
+    expect(warnings).toEqual([]);
+  });
+
   test('rejects files outside the project root', async () => {
     await expect(loadOldPaths('../outside.txt', root, noop)).rejects.toThrow(/\[astrosuite-seo\] .*outside the project root/);
     await expect(loadOldPaths('/etc/hosts', root, noop)).rejects.toThrow(/outside the project root/);
@@ -145,6 +154,23 @@ describe('checkMigration', () => {
     const result = await checkMigration({ urls }, project(), files, '/', noop);
     expect(result).toEqual({ total: 7, missing: ['/gone-page/', '/old/blog/post', '/blog/y/z', '/z'] });
   });
+
+  test('an absolute old URL is covered by a host-scoped rule that nothing else covers (TG-VAL-MIG-4)', async () => {
+    await mkdir(join(root, 'public'));
+    await writeFile(join(root, 'public/_redirects'), 'https://old.example.net/legacy/* / 301\n');
+    await writeFile(join(root, 'vercel.json'), JSON.stringify({ redirects: [{ source: '/v/:p', has: [{ type: 'host', value: 'old.example.net' }], destination: '/' }] }));
+    const urls = ['https://old.example.net/legacy/x', '/legacy/y', 'https://old.example.net/v/1', '/v/2'];
+    const result = await checkMigration({ urls }, { ...project(), redirects: [] }, files, '/', noop);
+    expect(result).toEqual({ total: 4, missing: ['/legacy/y', '/v/2'] });
+  });
+
+  test('a vercel.json source that cannot be read warns instead of failing (MIG-V1)', async () => {
+    await writeFile(join(root, 'vercel.json'), JSON.stringify({ redirects: [{ source: '/:path((?!api/).*)', destination: '/new/:path' }, { source: '/(a' }] }));
+    const warnings: string[] = [];
+    const result = await checkMigration({ urls: ['/a', '/api/x'] }, project(), files, '/', (m) => warnings.push(m));
+    expect(result).toEqual({ total: 2, missing: ['/api/x'] });
+    expect(warnings).toEqual([expect.stringContaining('Skipped vercel.json redirect source "/(a"')]);
+  });
 });
 
 describe('runBuildChecks with migration', () => {
@@ -164,6 +190,19 @@ describe('runBuildChecks with migration', () => {
     await runBuildChecks(resolveConfig(options(false), {}, {}), pathToFileURL(`${dist}/`), '/', warn.logger, project);
     expect(warn.lines).toContain('Old URL not covered: /old/ (no page and no redirect)');
     await expect(runBuildChecks(resolveConfig(options(true), {}, {}), pathToFileURL(`${dist}/`), '/', capture().logger, project)).rejects.toThrow(/1 old URL\(s\) not covered/);
+  });
+
+  test('no old URLs found warns, and fails with failOnMissing (MIG-V2)', async () => {
+    const dist = join(root, 'dist');
+    await mkdir(dist);
+    await writeFile(join(dist, 'index.html'), '<html><head><title>Home</title></head><body></body></html>');
+    await writeFile(join(root, 'empty.txt'), '# nothing yet\n');
+    const project = { root, publicDir: join(root, 'public'), redirects: [] };
+    const empty = (urls: string[] | string, failOnMissing: boolean): SeoOptions => ({ ...options(failOnMissing), migration: { urls, failOnMissing } });
+    const { lines, logger } = capture();
+    await runBuildChecks(resolveConfig(empty([], false), {}, {}), pathToFileURL(`${dist}/`), '/', logger, project);
+    expect(lines).toEqual([expect.stringMatching(/^\[astrosuite-seo\] Migration guard found no old URLs/)]);
+    await expect(runBuildChecks(resolveConfig(empty('empty.txt', true), {}, {}), pathToFileURL(`${dist}/`), '/', capture().logger, project)).rejects.toThrow(/no old URLs found in empty\.txt/);
   });
 
   test('logs a one-line summary when every old URL is covered', async () => {

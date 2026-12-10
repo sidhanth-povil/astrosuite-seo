@@ -88,6 +88,25 @@ describe('parseVercelJson', () => {
     expect(matchesAny(patterns, '/h/x')).toBe(false);
   });
 
+  test('nested groups such as negative lookaheads are read whole (MIG-V1)', () => {
+    const one = (source: string) => parseVercelJson(JSON.stringify({ redirects: [{ source }] }));
+    expect(matchesAny(one('/((?!uk/).*)'), '/fr/page')).toBe(true);
+    expect(matchesAny(one('/((?!uk/).*)'), '/uk/page')).toBe(false);
+    expect(matchesAny(one('/x/:path((?!api/).*)'), '/x/a/b')).toBe(true);
+    expect(matchesAny(one('/x/:path((?!api/).*)'), '/x/api/b')).toBe(false);
+    expect(matchesAny(one('/old/:id(\\d+)'), '/old/12')).toBe(true);
+    expect(matchesAny(one('/old/:id(\\d+)'), '/old/ab')).toBe(false);
+    expect(matchesAny(one('/(blog|news)/:p?'), '/news')).toBe(true);
+  });
+
+  test('a source that cannot be read is skipped with a warning, not a crash (MIG-V1)', () => {
+    const warnings: string[] = [];
+    const patterns = parseVercelJson(JSON.stringify({ redirects: [{ source: '/(a' }, { source: '/ok' }] }), (m) => warnings.push(m));
+    expect(warnings).toEqual([expect.stringMatching(/^\[astrosuite-seo\] Skipped vercel\.json redirect source "\/\(a"/)]);
+    expect(matchesAny(patterns, '/ok')).toBe(true);
+    expect(matchesAny(patterns, '/(a')).toBe(false);
+  });
+
   test('throws a readable error on invalid JSON', () => {
     expect(() => parseVercelJson('{ nope')).toThrow(/\[astrosuite-seo\] Could not parse vercel\.json/);
   });
@@ -119,6 +138,10 @@ describe('parseNetlifyToml', () => {
     expect(matchesAny(patterns, '/gone')).toBe(false);
     expect(matchesAny(patterns, '/not-a-redirect')).toBe(false);
     expect(matchesAny(patterns, '/headers-not-redirects')).toBe(false);
+  });
+
+  test('single-quoted literal strings cover a URL (TG-VAL-MIG-5)', () => {
+    expect(matchesAny(parseNetlifyToml("[[redirects]]\nfrom = '/sq/*'\nto = '/'\n"), '/sq/a')).toBe(true);
   });
 
   test('a table header with a trailing comment still starts a block (MIG-2)', () => {

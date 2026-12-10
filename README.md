@@ -179,7 +179,7 @@ seo({ site, migration: { urls: 'old-sitemap.xml', failOnMissing: true } })
 
 `urls` is either a list (`['/about', 'https://old.example.com/blog/hello/']`) or a file path relative to your project root:
 
-- a sitemap XML: every `<loc>` is read. In a sitemap index, children given as relative paths (`<loc>part-1.xml</loc>`, resolved next to the index file) are read too; remote children are skipped with a warning, because nothing is ever fetched from the network.
+- a sitemap XML: every `<loc>` is read. In a sitemap index, children given as relative paths (`<loc>part-1.xml</loc>`, resolved next to the index file) are read too; remote children are never fetched from the network. Sitemap indexes list children as full URLs (`https://old.example.com/sitemap-0.xml`), so save each child next to the index under the same file name (`sitemap-0.xml`) and it is read from there; a remote child with no local copy is skipped with a warning.
 - a text file with one URL or path per line; lines starting with `#` are comments.
 
 For pages, only the path of each URL matters, and a trailing slash doesn't. An old path is covered when:
@@ -188,12 +188,12 @@ For pages, only the path of each URL matters, and a trailing slash doesn't. An o
 - a redirect matches it, from any of:
   - `redirects` in `astro.config` (`[param]` and `[...rest]` segments work; relative to `base`),
   - `public/_redirects` (Netlify and Cloudflare Pages: `*` splats and `:placeholder` segments; `4xx` rules don't count),
-  - `vercel.json` `redirects[].source` (`:param`, `:param*` and `(.*)`),
+  - `vercel.json` `redirects[].source` (`:param`, `:param*`, `:param+`, `:param?`, `:param(regex)` and `(regex)` groups, nested ones like `/((?!api/).*)` included; a source that can't be read is skipped with a warning),
   - `netlify.toml` `[[redirects]]` `from = "..."`.
 
 A redirect for one host (an absolute `from` like `https://old.example.com/blog/*`, or a `vercel.json` `has` host condition) only covers old URLs listed with that host. A whole-domain move such as `https://www.example.com/* https://example.com/:splat` covers nothing by itself, because each path still needs a page on the new site. Redirect sources can be written percent-encoded (`/caf%C3%A9`) or not (`/café`).
 
-Each uncovered path is reported as `Old URL not covered: /x/ (no page and no redirect)`; when everything is covered you get a one-line summary. `failOnMissing: true` fails the build instead of only warning. Files are only read, never run: `vercel.json` is parsed as JSON, `netlify.toml` with a small line reader, and Astro redirects come from the resolved Astro config. The `urls` file must be inside your project root.
+Each uncovered path is reported as `Old URL not covered: /x/ (no page and no redirect)`; when everything is covered you get a one-line summary. If no old URLs are found at all (an empty list or file, or a sitemap index whose children were all skipped), you get a warning that nothing was checked. `failOnMissing: true` fails the build instead of only warning, in both cases. Files are only read, never run: `vercel.json` is parsed as JSON, `netlify.toml` with a small line reader, and Astro redirects come from the resolved Astro config. The `urls` file must be inside your project root.
 
 ## Options
 

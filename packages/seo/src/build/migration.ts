@@ -1,5 +1,5 @@
-import { readFile, realpath } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { access, readFile, realpath } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileExists } from './links';
 import { astroRedirectPattern, matchesAny, parseNetlifyToml, parseRedirectsFile, parseVercelJson } from './redirects';
 
@@ -64,6 +64,31 @@ function sitemapLocs(xml: string): string[] {
   return locs;
 }
 
+/** The file name of a remote sitemap URL (`https://old.com/sitemap-0.xml` -> `sitemap-0.xml`), if it has one. */
+function remoteName(loc: string): string | undefined {
+  try {
+    return basename(new URL(loc).pathname) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A remote index child is never fetched, but a copy saved next to the index under the same file name is read instead:
+ * sitemap indexes must list absolute URLs, so a downloaded index otherwise yields nothing.
+ */
+async function localCopy(loc: string, dir: string): Promise<string | undefined> {
+  const name = remoteName(loc);
+  if (!name) return undefined;
+  const path = join(dir, name);
+  try {
+    await access(path);
+    return path;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Reads a sitemap (following local sitemap-index children) or a one-URL-per-line text file. Never fetches.
  * Each file is read once (`seen` holds real paths), so an index that lists itself or another index in a cycle stops.
@@ -80,9 +105,11 @@ async function readUrlFile(root: string, target: string, label: string, warn: Wa
   const locs = sitemapLocs(text);
   if (!/<sitemapindex[\s>]/.test(text)) return locs;
   const children = await Promise.all(
-    [...new Set(locs)].map((loc) => {
+    [...new Set(locs)].map(async (loc) => {
       if (!REMOTE.test(loc)) return readUrlFile(root, resolve(dirname(file), loc.replace(/^\/+/, '')), loc, warn, seen, depth + 1);
-      warn(`Migration guard skipped the remote sitemap ${loc} in ${label}: only local files are read.`);
+      const copy = await localCopy(loc, dirname(file));
+      if (copy) return readUrlFile(root, copy, `${basename(copy)} (local copy of ${loc})`, warn, seen, depth + 1);
+      warn(`Migration guard skipped the remote sitemap ${loc} in ${label}: only local files are read, and no ${remoteName(loc) ?? 'file'} was found next to it.`);
       return [];
     }),
   );
@@ -135,7 +162,7 @@ interface Redirects {
   site: RegExp[];
 }
 
-async function loadRedirects(project: MigrationProject): Promise<Redirects> {
+async function loadRedirects(project: MigrationProject, warn: Warn): Promise<Redirects> {
   const [redirectsFile, vercel, netlify] = await Promise.all([
     readOptional(join(project.publicDir, '_redirects')),
     readOptional(join(project.root, 'vercel.json')),
@@ -144,7 +171,7 @@ async function loadRedirects(project: MigrationProject): Promise<Redirects> {
   return {
     host: [
       ...(redirectsFile === undefined ? [] : parseRedirectsFile(redirectsFile)),
-      ...(vercel === undefined ? [] : parseVercelJson(vercel)),
+      ...(vercel === undefined ? [] : parseVercelJson(vercel, warn)),
       ...(netlify === undefined ? [] : parseNetlifyToml(netlify)),
     ],
     site: project.redirects.map(astroRedirectPattern),
@@ -192,7 +219,7 @@ export async function checkMigration(
   warn: Warn,
 ): Promise<MigrationResult> {
   const urls = await loadOldUrls(options.urls, project.root, warn);
-  const redirects = await loadRedirects(project);
+  const redirects = await loadRedirects(project, warn);
   const missing = urls.filter((u) => !isCovered(u, files, redirects, base)).map((u) => u.path);
   return { total: urls.length, missing: [...new Set(missing)] };
 }
