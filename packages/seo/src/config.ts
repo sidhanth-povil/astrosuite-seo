@@ -4,7 +4,7 @@ import { isIndexable, type Env } from './robots';
 const path = z.string().startsWith('/', { message: 'Paths must start with /' });
 
 const siteSchema = z.object({
-  name: z.string().min(1),
+  name: z.string().min(1).optional(),
   description: z.string().optional(),
   /** Default social share image, absolute URL or path from the site root. */
   image: z.string().optional(),
@@ -19,7 +19,7 @@ const off = z.literal(false);
 const feature = <T extends z.ZodTypeAny>(schema: T) => z.preprocess((v) => v ?? {}, z.union([off, schema]));
 
 export const optionsSchema = z.object({
-  site: siteSchema,
+  site: z.preprocess((v) => v ?? {}, siteSchema),
   /** Force indexing on or off. Default: off on host preview builds, on otherwise. */
   indexable: z.boolean().optional(),
   robots: feature(z.object({ disallow: z.array(path).default([]), sitemap: z.string().default('sitemap-index.xml') })),
@@ -32,8 +32,9 @@ export const optionsSchema = z.object({
 
 /** Options for the astrosuite-seo integration. Every feature is on by default; pass `false` to turn one off. */
 export interface SeoOptions {
-  site: {
-    name: string;
+  site?: {
+    /** Default: the hostname of `site` in astro.config. */
+    name?: string;
     description?: string;
     /** Default social share image, absolute URL or path from the site root. */
     image?: string;
@@ -58,20 +59,22 @@ type Parsed = z.output<typeof optionsSchema>;
 export interface ResolvedConfig extends Omit<Parsed, 'site' | 'indexable'> {
   url?: string;
   indexable: boolean;
-  site: Parsed['site'] & { titleTemplate: string };
+  site: Parsed['site'] & { name: string; titleTemplate: string };
 }
 
-export function resolveConfig(options: SeoOptions, astro: { site?: string }, env: Env): ResolvedConfig {
+export function resolveConfig(options: SeoOptions = {}, astro: { site?: string }, env: Env): ResolvedConfig {
   const result = optionsSchema.safeParse(options);
   if (!result.success) {
     const issues = result.error.issues.map((i) => `  - ${i.path.join('.') || '(root)'}: ${i.message}`).join('\n');
     throw new Error(`[astrosuite-seo] Invalid options:\n${issues}`);
   }
   const { site, indexable, ...features } = result.data;
+  const name = site.name ?? (astro.site ? new URL(astro.site).hostname : undefined);
+  if (!name) throw new Error('[astrosuite-seo] Set `site.name` in the integration options, or `site` in astro.config.');
   return {
     ...features,
     url: astro.site,
     indexable: indexable ?? isIndexable(env),
-    site: { ...site, titleTemplate: site.titleTemplate ?? `%s | ${site.name}` },
+    site: { ...site, name, titleTemplate: site.titleTemplate ?? `%s | ${name}` },
   };
 }

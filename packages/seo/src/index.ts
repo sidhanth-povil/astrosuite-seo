@@ -5,7 +5,7 @@ import { resolveConfig, type ResolvedConfig, type SeoOptions } from './config';
 
 const VIRTUAL_ID = 'astrosuite-seo:config';
 
-export default function seo(options: SeoOptions): AstroIntegration {
+export default function seo(options: SeoOptions = {}): AstroIntegration {
   let config: ResolvedConfig;
   let base = '/';
 
