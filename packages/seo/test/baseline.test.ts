@@ -273,6 +273,11 @@ test('the baseline path must stay inside the project root, symlinks included (SE
       await expect(result).rejects.toThrow(/\[astrosuite-seo\] Baseline file .* is outside the project root/);
     }
     await expect(readFile(join(outside, 'seo-baseline.json'), 'utf8')).rejects.toThrow();
+    // A dangling symlink at the file itself would create the file outside on write.
+    await symlink(join(outside, 'not-yet.json'), join(root, 'dangling.json'));
+    const { result } = await run(root, { baseline: { path: 'dangling.json' } }, { SEO_BASELINE: 'update' });
+    await expect(result).rejects.toThrow(/\[astrosuite-seo\] Baseline file dangling\.json is outside the project root/);
+    await expect(readFile(join(outside, 'not-yet.json'), 'utf8')).rejects.toThrow();
   } finally {
     await rm(outside, { recursive: true, force: true });
   }

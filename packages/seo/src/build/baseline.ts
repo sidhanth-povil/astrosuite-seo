@@ -1,8 +1,7 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import type { AstroIntegrationLogger } from 'astro';
 import { z } from 'astro/zod';
-import { pathInsideRoot } from './paths';
+import { pathInsideRoot, writeFileInside } from './paths';
 
 /** Baseline mode: problems already listed in the baseline file are "known" and never fail the build. */
 export interface BaselineOptions {
@@ -64,8 +63,7 @@ async function load(file: string, label: string): Promise<Set<string> | undefine
 
 async function write(file: string, keys: ReadonlySet<string>): Promise<void> {
   const issues = [...keys].sort();
-  await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, `${JSON.stringify({ version: VERSION, issues }, null, 2)}\n`);
+  await writeFileInside(file, `${JSON.stringify({ version: VERSION, issues }, null, 2)}\n`);
 }
 
 const OFF: Baseline = { isNew: () => true, finish: async () => false };

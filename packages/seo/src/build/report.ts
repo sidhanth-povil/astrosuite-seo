@@ -1,6 +1,5 @@
-import { appendFile, mkdir, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
-import { pathInsideRoot } from './paths';
+import { appendFile } from 'node:fs/promises';
+import { pathInsideRoot, writeFileInside } from './paths';
 import type { CheckedProblem } from './problems';
 
 /** CI report options, resolved: `json` is a path relative to the project root, or false. */
@@ -111,8 +110,7 @@ export function jsonReport(problems: readonly CheckedProblem[]): JsonReport {
 
 async function writeJson(problems: readonly CheckedProblem[], path: string, root: string): Promise<void> {
   const file = await pathInsideRoot(root, path, () => new Error(`[astrosuite-seo] report.json ${path} is outside the project root.`));
-  await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, `${JSON.stringify(jsonReport(problems), null, 2)}\n`);
+  await writeFileInside(file, `${JSON.stringify(jsonReport(problems), null, 2)}\n`);
 }
 
 /** Prints GitHub annotations, appends the step summary and writes the JSON report, as configured. */

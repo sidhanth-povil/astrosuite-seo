@@ -317,7 +317,7 @@ Create the baseline once, and commit it:
 SEO_BASELINE=update astro build
 ```
 
-This writes every current problem (audit issues including structured data, broken links, uncovered migration URLs) to `seo-baseline.json` in your project root (sorted, so diffs stay readable) and does not fail the build. Change the file with `baseline: { path: 'ci/seo-baseline.json' }`; the path is relative to the project root and must stay inside it, also through symlinks.
+This writes every current problem (audit issues including structured data, broken links, uncovered migration URLs) to `seo-baseline.json` in your project root (sorted, so diffs stay readable) and does not fail the build. Change the file with `baseline: { path: 'ci/seo-baseline.json' }`; the path is relative to the project root and must stay inside it, also through symlinks. A symlink at the file itself is followed only when its target is inside the root, even if that target does not exist yet, and the file is replaced through a temporary file and a rename, so it is never written through a symlink.
 
 On later builds, problems listed in the baseline are summarised in one line (`12 known issues from seo-baseline.json`) and never fail the build. New problems are reported as usual, and `failOnError`, `failOnBroken` and `failOnMissing` apply to them only. When baseline problems are gone you get `3 baseline issues fixed; update the baseline to lock them in`: run the update command again so they cannot come back unnoticed.
 
@@ -335,7 +335,7 @@ For other CI systems, dashboards or scripts, write a JSON report:
 seo({ report: { json: 'seo-report.json' } })
 ```
 
-The path is relative to the project root and must stay inside it, also through symlinks. The file is written on every build, also when the build fails, and lists every problem, known ones included:
+The path is relative to the project root and must stay inside it, also through symlinks (the same rules as the baseline file). The file is written on every build, also when the build fails, and lists every problem, known ones included:
 
 ```json
 {

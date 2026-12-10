@@ -189,6 +189,11 @@ test('the JSON report path may not leave the project root through a symlink (SEC
       /\[astrosuite-seo\] report\.json link\/sub\/seo\.json is outside the project root/,
     );
     await expect(readFile(join(outside, 'sub/seo.json'), 'utf8')).rejects.toThrow();
+    await symlink(join(outside, 'not-yet.json'), join(dir, 'dangling.json'));
+    await expect(writeReport([], { json: 'dangling.json', github: false }, { root: dir, env: {}, print: noop })).rejects.toThrow(
+      /\[astrosuite-seo\] report\.json dangling\.json is outside the project root/,
+    );
+    await expect(readFile(join(outside, 'not-yet.json'), 'utf8')).rejects.toThrow();
   } finally {
     await rm(outside, { recursive: true, force: true });
   }
