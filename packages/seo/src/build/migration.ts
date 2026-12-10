@@ -27,7 +27,8 @@ type Warn = (message: string) => void;
 const MAX_INDEX_DEPTH = 5;
 const REMOTE = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
 
-const isInside = (root: string, path: string): boolean => {
+/** True when `path` is `root` or lies inside it (lexically). */
+export const isInside = (root: string, path: string): boolean => {
   const rel = relative(root, path);
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 };

@@ -46,6 +46,8 @@ export const optionsSchema = z.object({
     .default(false),
   /** Off unless set: `{}` compares against seo-baseline.json in the project root. */
   baseline: z.union([off, z.object({ path: z.string().min(1).default('seo-baseline.json') })]).default(false),
+  /** CI report: `github` defaults to on inside GitHub Actions; `json` (a path from the project root) defaults to off. */
+  report: feature(z.object({ json: z.union([off, z.string().min(1)]).default(false), github: z.boolean().optional() })),
 });
 
 /** Options for the astrosuite-seo integration. Every feature is on by default; pass `false` to turn one off. */
@@ -88,13 +90,20 @@ export interface SeoOptions {
    * Create or refresh the file by building with `SEO_BASELINE=update`.
    */
   baseline?: false | { path?: string };
+  /**
+   * CI report of the problems found. `github`: print GitHub annotations for new problems and add a table to the
+   * job summary (default: on when `GITHUB_ACTIONS` is `true`). `json`: also write a machine-readable report to this
+   * path, relative to the project root (default `false`).
+   */
+  report?: false | { json?: string | false; github?: boolean };
 }
 type Parsed = z.output<typeof optionsSchema>;
 
-export interface ResolvedConfig extends Omit<Parsed, 'site' | 'indexable' | 'baseline'> {
+export interface ResolvedConfig extends Omit<Parsed, 'site' | 'indexable' | 'baseline' | 'report'> {
   url?: string;
   /** `update` is true when the build runs with `SEO_BASELINE=update`. */
   baseline: false | { path: string; update: boolean };
+  report: false | { json: string | false; github: boolean };
   indexable: boolean;
   site: Parsed['site'] & { name: string; titleTemplate: string };
 }
@@ -105,12 +114,13 @@ export function resolveConfig(options: SeoOptions = {}, astro: { site?: string }
     const issues = result.error.issues.map((i) => `  - ${i.path.join('.') || '(root)'}: ${i.message}`).join('\n');
     throw new Error(`[astrosuite-seo] Invalid options:\n${issues}`);
   }
-  const { site, indexable, baseline, ...features } = result.data;
+  const { site, indexable, baseline, report, ...features } = result.data;
   const name = site.name ?? (astro.site ? new URL(astro.site).hostname : undefined);
   if (!name) throw new Error('[astrosuite-seo] Set `site.name` in the integration options, or `site` in astro.config.');
   return {
     ...features,
     baseline: baseline === false ? false : { ...baseline, update: env.SEO_BASELINE === 'update' },
+    report: report === false ? false : { json: report.json, github: report.github ?? env.GITHUB_ACTIONS === 'true' },
     url: astro.site,
     indexable: indexable ?? isIndexable(env),
     site: { ...site, name, titleTemplate: site.titleTemplate ?? `%s | ${name}` },

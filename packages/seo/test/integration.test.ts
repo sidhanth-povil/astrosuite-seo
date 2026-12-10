@@ -178,6 +178,29 @@ describe('astrosuite-seo integration', () => {
     await expect(buildFixture('baseline-new', options)).rejects.toThrow(/Build failed: 1 broken link\(s\)\./);
   }, 120_000);
 
+  test('report: GitHub annotations, job summary and JSON report from a real build', async () => {
+    const summary = `${root}dist/report-summary.md`;
+    await rm(summary, { force: true });
+    const lines: string[] = [];
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => (lines.push(String(chunk)), true));
+    process.env.GITHUB_ACTIONS = 'true';
+    process.env.GITHUB_STEP_SUMMARY = summary;
+    try {
+      await buildFixture('report', { report: { json: 'dist/report/seo-report.json' } });
+    } finally {
+      out.mockRestore();
+      process.env.GITHUB_ACTIONS = '';
+      process.env.GITHUB_STEP_SUMMARY = '';
+    }
+    const annotations = lines.join('').split('\n').filter((l) => l.startsWith('::'));
+    expect(annotations).toContain('::warning title=SEO broken-link::/broken/: Broken link: /nope/');
+    expect(await readFile(summary, 'utf8')).toContain('| warning | broken-link | /broken/ | Broken link: /nope/ |');
+    const report = JSON.parse(await readFile(`${root}dist/report/seo-report.json`, 'utf8'));
+    expect(report.version).toBe(1);
+    expect(report.problems).toContainEqual({ key: 'broken-link|/broken/|/nope/', rule: 'broken-link', level: 'warning', page: '/broken/', message: 'Broken link: /nope/', known: false });
+    expect(report.problems.length).toBe(annotations.filter((l) => !l.includes('more new SEO problems')).length);
+  }, 60_000);
+
   test('only warns by default', async () => {
     await expect(buildFixture('warn', {})).resolves.toBeTypeOf('function');
   }, 60_000);

@@ -3,12 +3,23 @@ import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AstroIntegrationLogger } from 'astro';
 import type { ResolvedConfig } from '../config';
-import { auditPages, type Issue } from './audit';
-import { numberRepeats, openBaseline, problemKey } from './baseline';
+import { auditPages } from './audit';
+import { openBaseline } from './baseline';
 import { parsePage, type Page } from './html';
 import { findBrokenLinks } from './links';
 import { buildLlmsFullTxt, buildLlmsTxt, llmsPages, type LlmsSite } from './llms';
 import { checkMigration, type MigrationOptions, type MigrationProject } from './migration';
+import {
+  applyBaseline,
+  auditProblems,
+  brokenLinkProblems,
+  failureMessages,
+  migrationProblems,
+  sectionOf,
+  type CheckedProblem,
+  type Problem,
+} from './problems';
+import { writeReport } from './report';
 
 const MAX_LISTED = 20;
 
@@ -29,17 +40,9 @@ async function readSite(dir: URL) {
   return { files, pages };
 }
 
-function report(logger: AstroIntegrationLogger, lines: string[]) {
+function listLines(logger: AstroIntegrationLogger, lines: string[]) {
   lines.slice(0, MAX_LISTED).forEach((line) => logger.warn(line));
   if (lines.length > MAX_LISTED) logger.warn(`...and ${lines.length - MAX_LISTED} more`);
-}
-
-/** Baseline keys of each issue: one per item for multi-item issues, with identical keys numbered apart. */
-function auditKeys(issues: readonly Issue[]): string[][] {
-  const raw = issues.map((i) => (i.details ?? [i.detail]).map((detail) => problemKey(i.rule, i.page, detail)));
-  const numbered = numberRepeats(raw.flat());
-  let next = 0;
-  return raw.map((keys) => keys.map(() => numbered[next++]));
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -64,35 +67,69 @@ async function writeLlms(
   logger.info(`llms-full.txt written (${plural(n, 'page')}, ${(Buffer.byteLength(full) / 1024).toFixed(1)} KB).`);
 }
 
-/** Warns about old URLs with no page and no redirect; returns a failure message when the build should fail. */
+/** Uncovered old URLs as problems; warns when the list is empty and returns a failure message if that must fail. */
 async function migrationGuard(
   options: MigrationOptions,
   project: MigrationProject,
   files: Set<string>,
   base: string,
   logger: AstroIntegrationLogger,
-  isNew: (key: string) => boolean,
-): Promise<string | undefined> {
-  const { total, missing: all } = await checkMigration(options, project, files, base, (m) => logger.warn(m));
+): Promise<{ problems: Problem[]; failure?: string }> {
+  const { total, missing } = await checkMigration(options, project, files, base, (m) => logger.warn(m));
+  const fails = Boolean(options.failOnMissing);
   if (total === 0) {
     // An empty list must not pass as "all covered": CI would go green having checked nothing.
     const where = typeof options.urls === 'string' ? options.urls : 'migration.urls';
     logger.warn(`[astrosuite-seo] Migration guard found no old URLs in ${where}, so nothing was checked.`);
-    return options.failOnMissing ? `Migration guard: no old URLs found in ${where}` : undefined;
+    return { problems: [], failure: fails ? `Migration guard: no old URLs found in ${where}` : undefined };
   }
-  const missing = all.filter((p) => isNew(problemKey('migration-uncovered', '', p)));
-  if (!all.length) {
-    logger.info(`Migration guard: all ${plural(total, 'old URL')} are covered.`);
-    return undefined;
+  if (!missing.length) logger.info(`Migration guard: all ${plural(total, 'old URL')} are covered.`);
+  return { problems: migrationProblems(missing, fails) };
+}
+
+/** Logs the new problems of each section, at most MAX_LISTED lines per section. */
+function logProblems(logger: AstroIntegrationLogger, problems: readonly CheckedProblem[]): void {
+  const fresh = problems.filter((p) => !p.known);
+  for (const section of ['broken-link', 'audit', 'migration-uncovered'] as const) {
+    listLines(logger, fresh.filter((p) => sectionOf(p) === section).map((p) => p.line));
   }
-  if (!missing.length) return undefined;
-  report(logger, missing.map((p) => `Old URL not covered: ${p} (no page and no redirect)`));
-  return options.failOnMissing ? `${missing.length} old URL(s) not covered` : undefined;
+}
+
+/** Runs the enabled checks and returns every problem found, plus failures that are not tied to a problem. */
+async function collectProblems(
+  config: ResolvedConfig,
+  site: { files: Set<string>; pages: Page[] },
+  base: string,
+  logger: AstroIntegrationLogger,
+  project?: MigrationProject,
+): Promise<{ problems: Problem[]; failures: string[] }> {
+  const { files, pages } = site;
+  const problems: Problem[] = [];
+  const failures: string[] = [];
+  if (config.linkCheck !== false) {
+    // @astrojs/sitemap writes its files after this hook runs.
+    const generated = config.sitemap !== false && config.url ? ['/sitemap-'] : [];
+    const broken = findBrokenLinks(pages, files, [...config.linkCheck.ignore, ...generated], base);
+    if (!broken.length) logger.info('No broken internal links.');
+    problems.push(...brokenLinkProblems(broken, config.linkCheck.failOnBroken));
+  }
+  if (config.audit !== false) {
+    const issues = auditPages(pages, { minWords: config.audit.minWords, base, site: config.url });
+    if (!issues.length) logger.info(`SEO audit passed for ${plural(pages.length, 'page')}.`);
+    problems.push(...auditProblems(issues, config.audit.failOnError));
+  }
+  if (config.migration !== false) {
+    if (!project) throw new Error('[astrosuite-seo] The migration guard needs the Astro project paths.');
+    const result = await migrationGuard(config.migration, project, files, base, logger);
+    problems.push(...result.problems);
+    if (result.failure) failures.push(result.failure);
+  }
+  return { problems, failures };
 }
 
 /**
  * Runs the post-build checks and returns the site paths of noindex pages, for the sitemap filter.
- * `project` (root, public dir, Astro redirects) is needed by the migration guard.
+ * `project` (root, public dir, Astro redirects) is needed by the migration guard, baseline mode and the JSON report.
  */
 export async function runBuildChecks(
   config: ResolvedConfig,
@@ -103,9 +140,11 @@ export async function runBuildChecks(
 ): Promise<string[]> {
   const isAllOff = config.llms === false && config.linkCheck === false && config.audit === false && config.migration === false;
   if (isAllOff && config.sitemap === false) return [];
-  const { files, pages } = await readSite(dir);
-  const failures: string[] = [];
+  const site = await readSite(dir);
   if (config.baseline !== false && !project) throw new Error('[astrosuite-seo] Baseline mode needs the Astro project paths.');
+  if (config.report !== false && config.report.json !== false && !project) {
+    throw new Error('[astrosuite-seo] The JSON report needs the Astro project paths.');
+  }
   const baseline = await openBaseline(config.baseline, project?.root ?? '', logger);
 
   if (config.llms !== false) {
@@ -113,39 +152,19 @@ export async function runBuildChecks(
     else {
       // Pages that robots.txt disallows must not leak their text through /llms-full.txt.
       const disallow = config.robots === false ? [] : config.robots.disallow;
-      await writeLlms({ ...config.llms, disallow }, { ...config.site, url: config.url, base }, pages, dir, files, logger);
+      await writeLlms({ ...config.llms, disallow }, { ...config.site, url: config.url, base }, site.pages, dir, site.files, logger);
     }
   }
 
-  if (config.linkCheck !== false) {
-    // @astrojs/sitemap writes its files after this hook runs.
-    const generated = config.sitemap !== false && config.url ? ['/sitemap-'] : [];
-    const all = findBrokenLinks(pages, files, [...config.linkCheck.ignore, ...generated], base);
-    const broken = all.filter((b) => baseline.isNew(problemKey('broken-link', b.page, b.href)));
-    if (broken.length) {
-      report(logger, broken.map((b) => `Broken link on ${b.page}: ${b.href}`));
-      if (config.linkCheck.failOnBroken) failures.push(`${broken.length} broken link(s)`);
-    } else if (!all.length) logger.info('No broken internal links.');
-  }
-
-  if (config.audit !== false) {
-    const all = auditPages(pages, { minWords: config.audit.minWords, base, site: config.url });
-    const keys = auditKeys(all);
-    // Every key must be recorded (no short-circuit), or a still-present known item would count as fixed.
-    const issues = all.filter((_, n) => keys[n].map((key) => baseline.isNew(key)).includes(true));
-    report(logger, issues.map((i) => `${i.level === 'error' ? 'Error' : 'Warning'} on ${i.page}: ${i.message} [${i.rule}]`));
-    const errors = issues.filter((i) => i.level === 'error').length;
-    if (!all.length) logger.info(`SEO audit passed for ${pages.length} page${pages.length === 1 ? '' : 's'}.`);
-    if (errors && config.audit.failOnError) failures.push(`${errors} SEO error(s)`);
-  }
-
-  if (config.migration !== false) {
-    if (!project) throw new Error('[astrosuite-seo] The migration guard needs the Astro project paths.');
-    const failure = await migrationGuard(config.migration, project, files, base, logger, baseline.isNew);
-    if (failure) failures.push(failure);
-  }
-
+  const collected = await collectProblems(config, site, base, logger, project);
+  const problems = applyBaseline(collected.problems, baseline);
+  logProblems(logger, problems);
+  const failures = [...failureMessages(problems), ...collected.failures];
   const isUpdating = await baseline.finish();
+  if (config.report !== false) {
+    const print = (text: string) => void process.stdout.write(text);
+    await writeReport(problems, config.report, { root: project?.root ?? '', env: process.env, print });
+  }
   if (failures.length && !isUpdating) throw new Error(`[astrosuite-seo] Build failed: ${failures.join(', ')}. See the warnings above.`);
-  return pages.filter((p) => p.noindex).map((p) => p.path);
+  return site.pages.filter((p) => p.noindex).map((p) => p.path);
 }
