@@ -22,10 +22,28 @@ describe('parseRedirectsFile (_redirects)', () => {
     expect(matchesAny(patterns, '/forced/')).toBe(true);
   });
 
-  test('an absolute-URL from keeps only its path (TG-MIG-6)', () => {
-    const absolute = parseRedirectsFile('https://old.example.com/blog/* /posts/:splat 301');
-    expect(matchesAny(absolute, '/blog/x')).toBe(true);
-    expect(matchesAny(parseNetlifyToml('[[redirects]]\nfrom = "https://old.example.com/n/*"\nto = "/"\n'), '/n/x')).toBe(true);
+  test('an absolute-URL from only matches its own host (TG-MIG-6, MIG-R1)', () => {
+    const absolute = parseRedirectsFile('https://Old.example.com/blog/* /posts/:splat 301');
+    expect(matchesAny(absolute, 'old.example.com/blog/x')).toBe(true);
+    expect(matchesAny(absolute, '/blog/x')).toBe(false);
+    expect(matchesAny(absolute, 'other.example.com/blog/x')).toBe(false);
+    const toml = parseNetlifyToml('[[redirects]]\nfrom = "https://old.example.com/n/*"\nto = "/"\n');
+    expect(matchesAny(toml, 'old.example.com/n/x')).toBe(true);
+    expect(matchesAny(toml, '/n/x')).toBe(false);
+  });
+
+  test('a whole-domain move (www to apex) covers no path by itself (MIG-R1)', () => {
+    const rules = parseRedirectsFile('https://www.example.com/* https://example.com/:splat 301!');
+    expect(matchesAny(rules, 'www.example.com/gone')).toBe(false);
+    expect(matchesAny(rules, '/gone')).toBe(false);
+    const toml = parseNetlifyToml('[[redirects]]\nfrom = "https://old.example.net/*"\nto = "https://example.net/:splat"\nstatus = 301\n');
+    expect(matchesAny(toml, 'old.example.net/gone')).toBe(false);
+    expect(matchesAny(toml, '/gone')).toBe(false);
+  });
+
+  test('a literal dot only matches a dot (TG-VAL-MIG-1)', () => {
+    expect(matchesAny(parseRedirectsFile('/feed.xml /rss.xml 301'), '/feedXxml')).toBe(false);
+    expect(matchesAny(parseNetlifyToml('[[redirects]]\nfrom = "/feed.xml"\nto = "/rss.xml"\n'), '/feedXxml')).toBe(false);
   });
 
   test('a 4xx rule is not a redirect', () => {
@@ -39,6 +57,9 @@ describe('parseVercelJson', () => {
       { source: '/old/:slug', destination: '/new/:slug' },
       { source: '/docs/:path*', destination: '/guide/:path*' },
       { source: '/legacy/(.*)', destination: '/' },
+      { source: '/plus/:p+', destination: '/' },
+      { source: '/:path*', has: [{ type: 'host', value: 'www.example.com' }], destination: 'https://example.com/:path*' },
+      { source: '/h/:p', has: [{ type: 'host', value: 'old.example.com' }], destination: '/' },
       { destination: '/no-source' },
     ],
   });
@@ -51,6 +72,20 @@ describe('parseVercelJson', () => {
     expect(matchesAny(patterns, '/docs/a/b')).toBe(true);
     expect(matchesAny(patterns, '/legacy/anything/here')).toBe(true);
     expect(matchesAny(patterns, '/other')).toBe(false);
+  });
+
+  test(':param+ needs at least one segment (TG-VAL-MIG-3)', () => {
+    const patterns = parseVercelJson(json);
+    expect(matchesAny(patterns, '/plus/a/b')).toBe(true);
+    expect(matchesAny(patterns, '/plus')).toBe(false);
+  });
+
+  test('a has: host condition limits the source to that host (MIG-R1)', () => {
+    const patterns = parseVercelJson(json);
+    expect(matchesAny(patterns, '/gone-page')).toBe(false);
+    expect(matchesAny(patterns, 'www.example.com/gone-page')).toBe(true);
+    expect(matchesAny(patterns, 'old.example.com/h/x')).toBe(true);
+    expect(matchesAny(patterns, '/h/x')).toBe(false);
   });
 
   test('throws a readable error on invalid JSON', () => {
@@ -90,5 +125,9 @@ describe('parseNetlifyToml', () => {
     const patterns = parseNetlifyToml('[build] # settings\nfrom = "/build"\n[[redirects]] # old blog\nfrom = "/old/*"\nto = "/new"\n');
     expect(matchesAny(patterns, '/old/a')).toBe(true);
     expect(matchesAny(patterns, '/build')).toBe(false);
+  });
+
+  test('a single-bracket [redirects] table is not a redirect block (TG-VAL-MIG-2)', () => {
+    expect(matchesAny(parseNetlifyToml('[redirects]\nfrom = "/single"\n'), '/single')).toBe(false);
   });
 });

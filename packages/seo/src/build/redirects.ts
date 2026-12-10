@@ -1,6 +1,7 @@
 /**
  * Redirect sources turned into path matchers, for the migration guard. Files are parsed as text, never executed.
- * Every pattern is anchored and matched against a decoded URL pathname.
+ * Every pattern is anchored and matched against a URL pathname (`/a/b`). A rule tied to one host (an absolute `from`,
+ * or a vercel.json `has` host condition) is matched against `host/a/b` instead, so it never covers a bare path.
  */
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -27,12 +28,24 @@ export function astroRedirectPattern(key: string): RegExp {
   return compile(key, regex, 'astro.config redirects');
 }
 
-/** Netlify/Cloudflare `from` syntax: `*` splat and `:placeholder` segments. Absolute URLs keep only their path. */
+const ABSOLUTE = /^https?:\/\/([^/]+)/i;
+
+/** Prefixes a path regex with its host, when the rule only applies to one host. */
+const onHost = (host: string | undefined, regex: string): string => (host ? `${escape(host.toLowerCase())}${regex}` : regex);
+
+/** Netlify/Cloudflare `from` syntax: `*` splat and `:placeholder` segments. Absolute URLs only match their own host. */
 function hostPattern(from: string, file: string): RegExp {
-  const path = from.replace(/^https?:\/\/[^/]+/i, '') || '/';
+  const path = from.replace(ABSOLUTE, '') || '/';
   const regex = path.replace(/\*|:\w+|[.+?^${}()|[\]\\]/g, (t) => (t === '*' ? '.*' : t.startsWith(':') ? '[^/]+' : escape(t)));
-  return compile(from, regex, file);
+  return compile(from, onHost(from.match(ABSOLUTE)?.[1], regex), file);
 }
+
+/**
+ * `https://www.example.com/* https://example.com/:splat`: a whole-domain move keeps every path as it is, so it only
+ * covers an old URL when the new site has that path, which the page check already decides.
+ */
+const isDomainMove = (from: string, to: string | undefined): boolean =>
+  /^https?:\/\/[^/]+\/\*$/i.test(from) && to !== undefined && /^https?:\/\/[^/]+\/:splat$/i.test(to);
 
 /** A 4xx status ("gone", custom 404) answers the old URL with an error, so it is not a redirect. */
 const isErrorStatus = (status: string | undefined): boolean => status !== undefined && /^4\d\d/.test(status);
@@ -44,11 +57,12 @@ export function parseRedirectsFile(text: string): RegExp[] {
     .map((line) => line.trim().split(/\s+/))
     .filter(([from]) => from && !from.startsWith('#'))
     .filter((tokens) => !isErrorStatus(tokens.slice(2).find((t) => /^\d{3}!?$/.test(t))))
+    .filter(([from, to]) => !isDomainMove(from!, to))
     .map(([from]) => hostPattern(from!, '_redirects'));
 }
 
 /** A vercel.json `source` (path-to-regexp): `:param`, `:param*`, `:param+`, `:param?`, `:param(regex)` and `(regex)` groups. */
-function vercelPattern(source: string): RegExp {
+function vercelPattern(source: string, host: string | undefined): RegExp {
   const token = /:(\w+)(\([^)]*\))?([*+?])?|\(([^)]*)\)|[.*+?^${}()|[\]\\]/g;
   const regex = source.replace(token, (t, name?: string, group?: string, mod?: string, bare?: string) => {
     if (bare !== undefined) return `(?:${bare})`;
@@ -58,10 +72,22 @@ function vercelPattern(source: string): RegExp {
     if (mod === '+') return group ? `${one}+` : '.+';
     return mod === '?' ? `${one}?` : one;
   });
-  return compile(source, regex, 'vercel.json');
+  return compile(source, onHost(host, regex), 'vercel.json');
 }
 
-/** vercel.json `redirects[].source`, parsed as JSON. */
+interface VercelRedirect {
+  source?: unknown;
+  has?: unknown;
+}
+
+/** The literal host of a `has: [{ type: 'host', value }]` condition, if any. */
+function vercelHost(has: unknown): string | undefined {
+  if (!Array.isArray(has)) return undefined;
+  const condition = has.find((c: unknown) => (c as { type?: unknown } | null)?.type === 'host') as { value?: unknown } | undefined;
+  return typeof condition?.value === 'string' ? condition.value : undefined;
+}
+
+/** vercel.json `redirects[].source` (and its `has` host condition), parsed as JSON. */
 export function parseVercelJson(text: string): RegExp[] {
   let json: unknown;
   try {
@@ -72,17 +98,18 @@ export function parseVercelJson(text: string): RegExp[] {
   const redirects = (json as { redirects?: unknown } | null)?.redirects;
   if (!Array.isArray(redirects)) return [];
   return redirects
-    .map((r: unknown) => (r as { source?: unknown } | null)?.source)
-    .filter((source): source is string => typeof source === 'string')
-    .map(vercelPattern);
+    .map((r: unknown) => (r ?? {}) as VercelRedirect)
+    .filter((r): r is VercelRedirect & { source: string } => typeof r.source === 'string')
+    .map((r) => vercelPattern(r.source, vercelHost(r.has)));
 }
 
 interface TomlRedirect {
   from?: string;
+  to?: string;
   status?: string;
 }
 
-/** netlify.toml `[[redirects]]` blocks, read with a minimal line parser: only `from = "..."` and `status = ...` matter. */
+/** netlify.toml `[[redirects]]` blocks, read with a minimal line parser: only `from`, `to` and `status` matter. */
 export function parseNetlifyToml(text: string): RegExp[] {
   const blocks: TomlRedirect[] = [];
   let current: TomlRedirect | undefined;
@@ -94,10 +121,10 @@ export function parseNetlifyToml(text: string): RegExp[] {
       if (current) blocks.push(current);
       continue;
     }
-    const pair = current && line.match(/^(from|status)\s*=\s*(?:"([^"]*)"|'([^']*)'|(\d+))/);
+    const pair = current && line.match(/^(from|to|status)\s*=\s*(?:"([^"]*)"|'([^']*)'|(\d+))/);
     if (current && pair) current[pair[1] as keyof TomlRedirect] = pair[2] ?? pair[3] ?? pair[4];
   }
   return blocks
-    .filter((b): b is TomlRedirect & { from: string } => b.from !== undefined && !isErrorStatus(b.status))
+    .filter((b): b is TomlRedirect & { from: string } => b.from !== undefined && !isErrorStatus(b.status) && !isDomainMove(b.from, b.to))
     .map((b) => hostPattern(b.from, 'netlify.toml'));
 }

@@ -54,9 +54,21 @@ describe('loadOldPaths', () => {
     expect(performance.now() - start).toBeLessThan(200);
   });
 
-  test('stops at a sitemap index that lists itself (TG-MIG-2)', async () => {
-    await writeFile(join(root, 'index.xml'), '<sitemapindex><sitemap><loc>index.xml</loc></sitemap></sitemapindex>');
-    await expect(loadOldPaths('index.xml', root, noop)).rejects.toThrow(/nest deeper than 5 levels/);
+  test('reads each sitemap once: self-listing indexes and cycles stop quickly (TG-MIG-2, SEC-MIG-2)', async () => {
+    const entry = (loc: string) => `<sitemap><loc>${loc}</loc></sitemap>`;
+    await writeFile(join(root, 'self.xml'), `<sitemapindex>${entry('self.xml').repeat(30)}${entry('part.xml')}</sitemapindex>`);
+    await writeFile(join(root, 'a.xml'), `<sitemapindex>${entry('b.xml').repeat(30)}</sitemapindex>`);
+    await writeFile(join(root, 'b.xml'), `<sitemapindex>${entry('a.xml').repeat(30)}${entry('part.xml')}</sitemapindex>`);
+    await writeFile(join(root, 'part.xml'), '<urlset><url><loc>/p/</loc></url></urlset>');
+    const start = performance.now();
+    expect(await loadOldPaths('self.xml', root, noop)).toEqual(['/p/']);
+    expect(await loadOldPaths('a.xml', root, noop)).toEqual(['/p/']);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  test('stops at sitemap indexes nested too deep', async () => {
+    for (let i = 0; i < 7; i++) await writeFile(join(root, `i${i}.xml`), `<sitemapindex><sitemap><loc>i${i + 1}.xml</loc></sitemap></sitemapindex>`);
+    await expect(loadOldPaths('i0.xml', root, noop)).rejects.toThrow(/nest deeper than 5 levels/);
   });
 
   test('rejects files outside the project root', async () => {
@@ -116,6 +128,22 @@ describe('checkMigration', () => {
     const urls = ['/caf%C3%A9/', '/blog/%C3%BCber', '/bad%E0%A4%A'];
     const result = await checkMigration({ urls }, project(), new Set(['/', '/café/']), '/', noop);
     expect(result).toEqual({ total: 3, missing: ['/bad%E0%A4%A'] });
+  });
+
+  test('percent-encoded redirect sources match (MIG-R2)', async () => {
+    await mkdir(join(root, 'public'));
+    await writeFile(join(root, 'public/_redirects'), '/caf%C3%A9 /cafe 301\n');
+    const result = await checkMigration({ urls: ['/caf%C3%A9', '/caf%C3%A9/', '/na%C3%AFve'] }, { ...project(), redirects: ['/na%C3%AFve'] }, files, '/', noop);
+    expect(result).toEqual({ total: 3, missing: [] });
+  });
+
+  test('another domain\'s redirect rules do not cover the new site\'s paths (MIG-R1)', async () => {
+    await mkdir(join(root, 'public'));
+    await writeFile(join(root, 'public/_redirects'), 'https://www.example.com/* https://example.com/:splat 301!\nhttps://old.example.net/blog/* /posts/:splat 301\n');
+    await writeFile(join(root, 'netlify.toml'), '[[redirects]]\nfrom = "https://old.example.org/*"\nto = "/"\n');
+    const urls = ['/about', '/gone-page/', 'https://www.example.com/old/blog/post', 'https://old.example.net/blog/x', '/blog/y/z', 'https://old.example.org/z', 'https://new.example.org/z'];
+    const result = await checkMigration({ urls }, project(), files, '/', noop);
+    expect(result).toEqual({ total: 7, missing: ['/gone-page/', '/old/blog/post', '/blog/y/z', '/z'] });
   });
 });
 

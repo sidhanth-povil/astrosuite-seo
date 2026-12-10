@@ -64,10 +64,15 @@ function sitemapLocs(xml: string): string[] {
   return locs;
 }
 
-/** Reads a sitemap (following local sitemap-index children) or a one-URL-per-line text file. Never fetches. */
-async function readUrlFile(root: string, target: string, label: string, warn: Warn, depth = 0): Promise<string[]> {
+/**
+ * Reads a sitemap (following local sitemap-index children) or a one-URL-per-line text file. Never fetches.
+ * Each file is read once (`seen` holds real paths), so an index that lists itself or another index in a cycle stops.
+ */
+async function readUrlFile(root: string, target: string, label: string, warn: Warn, seen: Set<string>, depth = 0): Promise<string[]> {
   if (depth > MAX_INDEX_DEPTH) throw new Error(`[astrosuite-seo] migration.urls: sitemap indexes nest deeper than ${MAX_INDEX_DEPTH} levels at ${label}.`);
   const file = await safePath(root, target, label);
+  if (seen.has(file)) return [];
+  seen.add(file);
   const text = await readFile(file, 'utf8');
   if (!text.replace(/^﻿/, '').trimStart().startsWith('<')) {
     return text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
@@ -75,8 +80,8 @@ async function readUrlFile(root: string, target: string, label: string, warn: Wa
   const locs = sitemapLocs(text);
   if (!/<sitemapindex[\s>]/.test(text)) return locs;
   const children = await Promise.all(
-    locs.map((loc) => {
-      if (!REMOTE.test(loc)) return readUrlFile(root, resolve(dirname(file), loc.replace(/^\/+/, '')), loc, warn, depth + 1);
+    [...new Set(locs)].map((loc) => {
+      if (!REMOTE.test(loc)) return readUrlFile(root, resolve(dirname(file), loc.replace(/^\/+/, '')), loc, warn, seen, depth + 1);
       warn(`Migration guard skipped the remote sitemap ${loc} in ${label}: only local files are read.`);
       return [];
     }),
@@ -84,20 +89,34 @@ async function readUrlFile(root: string, target: string, label: string, warn: Wa
   return children.flat();
 }
 
-function toPathname(entry: string): string {
+/** An old URL: its pathname, and its host when it was listed as an absolute URL. */
+export interface OldUrl {
+  host?: string;
+  path: string;
+}
+
+function toOldUrl(entry: string): OldUrl {
+  const trimmed = entry.trim();
+  let url: URL;
   try {
-    return new URL(entry.trim(), 'http://x').pathname;
+    url = new URL(trimmed, 'http://x');
   } catch {
     throw new Error(`[astrosuite-seo] migration.urls: "${entry}" is not a URL or path.`);
   }
+  return REMOTE.test(trimmed) && url.host ? { host: url.host, path: url.pathname } : { path: url.pathname };
 }
 
-/** The unique pathnames of the old URLs: a list, or a sitemap / text file path relative to the project root. */
+/** The unique old URLs: a list, or a sitemap / text file path relative to the project root. */
+export async function loadOldUrls(urls: string[] | string, root: string, warn: Warn): Promise<OldUrl[]> {
+  const realRoot = Array.isArray(urls) ? root : await realpath(root);
+  const entries = Array.isArray(urls) ? urls : await readUrlFile(realRoot, resolve(realRoot, urls), urls, warn, new Set());
+  const unique = new Map(entries.map(toOldUrl).map((u) => [`${u.host ?? ''}${u.path}`, u]));
+  return [...unique.values()];
+}
+
+/** The unique pathnames of the old URLs. */
 export async function loadOldPaths(urls: string[] | string, root: string, warn: Warn): Promise<string[]> {
-  if (Array.isArray(urls)) return [...new Set(urls.map(toPathname))];
-  const realRoot = await realpath(root);
-  const entries = await readUrlFile(realRoot, resolve(realRoot, urls), urls, warn);
-  return [...new Set(entries.map(toPathname))];
+  return [...new Set((await loadOldUrls(urls, root, warn)).map((u) => u.path))];
 }
 
 async function readOptional(path: string): Promise<string | undefined> {
@@ -140,15 +159,28 @@ const safeDecode = (path: string): string => {
   }
 };
 
-function isCovered(path: string, files: ReadonlySet<string>, redirects: Redirects, base: string): boolean {
-  const decoded = safeDecode(path);
-  if (matchesAny(redirects.host, decoded)) return true;
+/** `path` relative to the Astro base, or undefined when it lies outside it. */
+function underBase(path: string, base: string): string | undefined {
   const prefix = base.replace(/\/$/, '');
-  if (prefix && decoded !== prefix && !decoded.startsWith(`${prefix}/`)) return false;
-  const sitePath = decoded.slice(prefix.length) || '/';
+  if (prefix && path !== prefix && !path.startsWith(`${prefix}/`)) return undefined;
+  return path.slice(prefix.length) || '/';
+}
+
+/** Redirect rules are written either percent-encoded or decoded, so both forms of the path are tried. */
+function isCovered({ host, path }: OldUrl, files: ReadonlySet<string>, redirects: Redirects, base: string): boolean {
+  const decoded = safeDecode(path);
+  const forms = [...new Set([path, decoded])];
+  const hostForms = host ? forms.map((f) => `${host}${f}`) : [];
+  if ([...forms, ...hostForms].some((f) => matchesAny(redirects.host, f))) return true;
+  const sitePath = underBase(decoded, base);
+  if (sitePath === undefined) return false;
   const bare = sitePath.replace(/(.)\/$/, '$1');
   const dir = sitePath.replace(/\/index\.html$/, '/');
-  return fileExists(files, sitePath) || fileExists(files, bare) || fileExists(files, dir) || matchesAny(redirects.site, sitePath);
+  if (fileExists(files, sitePath) || fileExists(files, bare) || fileExists(files, dir)) return true;
+  return forms.some((f) => {
+    const site = underBase(f, base);
+    return site !== undefined && matchesAny(redirects.site, site);
+  });
 }
 
 /** Checks every old URL against the built files and the project's redirects. */
@@ -159,7 +191,8 @@ export async function checkMigration(
   base: string,
   warn: Warn,
 ): Promise<MigrationResult> {
-  const paths = await loadOldPaths(options.urls, project.root, warn);
+  const urls = await loadOldUrls(options.urls, project.root, warn);
   const redirects = await loadRedirects(project);
-  return { total: paths.length, missing: paths.filter((p) => !isCovered(p, files, redirects, base)) };
+  const missing = urls.filter((u) => !isCovered(u, files, redirects, base)).map((u) => u.path);
+  return { total: urls.length, missing: [...new Set(missing)] };
 }

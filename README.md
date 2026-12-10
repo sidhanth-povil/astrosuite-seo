@@ -182,7 +182,7 @@ seo({ site, migration: { urls: 'old-sitemap.xml', failOnMissing: true } })
 - a sitemap XML: every `<loc>` is read. In a sitemap index, children given as relative paths (`<loc>part-1.xml</loc>`, resolved next to the index file) are read too; remote children are skipped with a warning, because nothing is ever fetched from the network.
 - a text file with one URL or path per line; lines starting with `#` are comments.
 
-Only the path of each URL matters, and a trailing slash doesn't. An old path is covered when:
+For pages, only the path of each URL matters, and a trailing slash doesn't. An old path is covered when:
 
 - a built page or file exists for it (the same matching as the broken-link check, relative to your Astro `base`), or
 - a redirect matches it, from any of:
@@ -190,6 +190,8 @@ Only the path of each URL matters, and a trailing slash doesn't. An old path is 
   - `public/_redirects` (Netlify and Cloudflare Pages: `*` splats and `:placeholder` segments; `4xx` rules don't count),
   - `vercel.json` `redirects[].source` (`:param`, `:param*` and `(.*)`),
   - `netlify.toml` `[[redirects]]` `from = "..."`.
+
+A redirect for one host (an absolute `from` like `https://old.example.com/blog/*`, or a `vercel.json` `has` host condition) only covers old URLs listed with that host. A whole-domain move such as `https://www.example.com/* https://example.com/:splat` covers nothing by itself, because each path still needs a page on the new site. Redirect sources can be written percent-encoded (`/caf%C3%A9`) or not (`/café`).
 
 Each uncovered path is reported as `Old URL not covered: /x/ (no page and no redirect)`; when everything is covered you get a one-line summary. `failOnMissing: true` fails the build instead of only warning. Files are only read, never run: `vercel.json` is parsed as JSON, `netlify.toml` with a small line reader, and Astro redirects come from the resolved Astro config. The `urls` file must be inside your project root.
 
