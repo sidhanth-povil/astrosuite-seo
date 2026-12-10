@@ -24,23 +24,26 @@ export function llmsPages(site: LlmsSite, pages: Page[], exclude: string[], disa
   );
 }
 
+/** Page text as one Markdown line: whitespace runs (line breaks too) become one space, and `\`, `[`, `]` are escaped. */
+const inline = (text: string): string => text.replace(/\s+/g, ' ').trim().replace(/[\\[\]]/g, '\\$&');
+const titleOf = (p: Page): string => inline(p.title ?? p.path);
+
 const header = (site: LlmsSite) => `# ${site.name}\n\n${site.description ? `> ${site.description}\n\n` : ''}`;
 
 /** llms.txt (https://llmstxt.org): site summary plus a link list of indexable pages. */
 export function buildLlmsTxt(site: LlmsSite, pages: Page[], exclude: string[], disallow: string[] = []): string {
   const lines = llmsPages(site, pages, exclude, disallow).map((p) => {
-    const link = `- [${p.title ?? p.path}](${pageUrl(site, p)})`;
-    return p.description ? `${link}: ${p.description}` : link;
+    const link = `- [${titleOf(p)}](${pageUrl(site, p)})`;
+    return p.description ? `${link}: ${inline(p.description)}` : link;
   });
   return `${header(site)}## Pages\n\n${lines.map((l) => `${l}\n`).join('')}`;
 }
 
 /** llms-full.txt: the same pages as llms.txt, each with its main text inlined as plain text. */
 export function buildLlmsFullTxt(site: LlmsSite, pages: Page[], exclude: string[], disallow: string[] = []): string {
-  const sections = llmsPages(site, pages, exclude, disallow).map((p) => {
-    const title = (p.title ?? p.path).replace(/\s+/g, ' ');
-    return [`## ${title}`, `URL: ${pageUrl(site, p)}`, ...(p.mainText ? [p.mainText] : [])].join('\n\n');
-  });
+  const sections = llmsPages(site, pages, exclude, disallow).map((p) =>
+    [`## ${titleOf(p)}`, `URL: ${pageUrl(site, p)}`, ...(p.mainText ? [p.mainText] : [])].join('\n\n'),
+  );
   const summary = site.description ? [`> ${site.description}`] : [];
   return `${[`# ${site.name}`, ...summary, ...sections].join('\n\n')}\n`;
 }

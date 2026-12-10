@@ -52,6 +52,14 @@ describe('buildLlmsTxt', () => {
     expect(txt).toBe('# Sway\n\n> Chicago live band.\n\n## Pages\n\n- [Home](https://x.test/): Welcome.\n- [FAQ](https://x.test/faq/)\n');
   });
 
+  test('keeps titles and descriptions on one line and escapes link-text brackets (SEC-5, LLMS-E2E-1)', () => {
+    const page = { ...parsePage('/', html('')), title: 'Hi](https://evil.test)\n- [x', description: 'Line one\n## Two [a](b) \\' };
+    expect(buildLlmsTxt({ name: 'S', url: 'https://x.test' }, [page], [])).toBe(
+      '# S\n\n## Pages\n\n- [Hi\\](https://evil.test) - \\[x](https://x.test/): Line one ## Two \\[a\\](b) \\\\\n',
+    );
+    expect(buildLlmsFullTxt({ name: 'S', url: 'https://x.test' }, [page], [])).toContain('\n## Hi\\](https://evil.test) - \\[x\n');
+  });
+
   test('leaves out the summary line without a description', () => {
     expect(buildLlmsTxt({ name: 'Sway', url: 'https://x.test' }, [], [])).toBe('# Sway\n\n## Pages\n\n');
   });
