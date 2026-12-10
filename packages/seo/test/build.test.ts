@@ -181,6 +181,11 @@ describe('findBrokenLinks', () => {
     expect(findBrokenLinks([page(['https://a.test/x', 'mailto:a@b.c', 'tel:1', '#top', '/api/book'])], files, ['/api/'])).toEqual([]);
   });
 
+  test('ignore entries are prefixes relative to the Astro base (STR-5)', () => {
+    expect(findBrokenLinks([page(['/blog/api/book', '/blog/apix'])], files, ['/api/'], '/blog')).toEqual([{ page: '/p/', href: '/blog/apix' }]);
+    expect(findBrokenLinks([page(['/blog/api/book'])], files, ['/blog/api/'], '/blog')).toEqual([{ page: '/p/', href: '/blog/api/book' }]);
+  });
+
   test('treats paths under a site base correctly', () => {
     expect(findBrokenLinks([page(['/blog/faq/'])], files, [], '/blog')).toEqual([]);
   });

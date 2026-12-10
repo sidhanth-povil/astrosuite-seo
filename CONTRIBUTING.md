@@ -6,4 +6,11 @@
 4. `pnpm changeset` to describe the change for the changelog.
 5. Open a pull request.
 
-Build tests in `test/integration.test.ts` run a real Astro build of `test/fixtures/basic`; add a page there when a feature needs one.
+Build tests in `test/integration.test.ts` run real Astro builds of the projects in `packages/seo/test/fixtures`; add a page to the one that fits when a feature needs one:
+
+- `basic`: the main site (meta tags, robots.txt, sitemap, llms.txt, audit, structured data).
+- `generated`: a home page and a 404 page that link to the generated files (`llms.txt`, the sitemap, `robots.txt`).
+- `injected`: a page whose links and alt text try to inject GitHub workflow commands into the build log.
+- `migration`: an old site's URL list plus `_redirects`, `vercel.json` and `netlify.toml`, for the migration guard.
+
+CI runs the tests on Astro 5, 6 and 7. To check Astro 5 (zod 3) locally, run `pnpm --filter astrosuite-seo add -D astro@5`, then `pnpm --filter astrosuite-seo typecheck` and `pnpm test`, and revert the change to `packages/seo/package.json` and `pnpm-lock.yaml` afterwards (`git checkout packages/seo/package.json pnpm-lock.yaml && pnpm install`).

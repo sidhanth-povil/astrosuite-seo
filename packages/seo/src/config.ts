@@ -79,6 +79,7 @@ export interface SeoOptions {
   sitemap?: false | Record<string, unknown> | undefined;
   /** `full`: also write llms-full.txt with the text of every listed page (default `true`). */
   llms?: false | { exclude?: string[] | undefined; full?: boolean | undefined } | undefined;
+  /** `ignore`: path prefixes relative to the Astro `base` (e.g. `/api/`) whose links are never reported. */
   linkCheck?: false | { failOnBroken?: boolean | undefined; ignore?: string[] | undefined } | undefined;
   /** `minWords`: warn on pages with fewer visible words (default 150, `false` turns it off). */
   audit?: false | { failOnError?: boolean | undefined; minWords?: number | false | undefined } | undefined;

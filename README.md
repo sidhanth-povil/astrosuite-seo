@@ -227,6 +227,8 @@ After the build, every internal link (`<a href>`) is checked against the built f
 seo({ site, linkCheck: { failOnBroken: true, ignore: ['/api/'] } })
 ```
 
+Broken links are warnings, or errors that fail the build with `failOnBroken: true`; their rule id in the baseline and CI report is `broken-link`. `ignore` entries are path prefixes relative to your Astro `base`, like `llms.exclude`: with `base: '/blog'`, `ignore: ['/api/']` skips links to `/blog/api/...`. Links to the sitemap files are never reported, because `@astrojs/sitemap` writes them after the check runs.
+
 ### SEO audit
 
 After the build, each indexable page is checked. Every finding has a stable rule id, shown in brackets in the build output so you can search for it or filter on it in CI.
@@ -248,6 +250,8 @@ After the build, each indexable page is checked. Every finding has a stable rule
 | `title-duplicate`, `description-duplicate` | warning | same title or description as another page |
 | `structured-data-invalid` | error | a `<script type="application/ld+json">` block that is not valid JSON |
 | `structured-data-missing` | warning | a JSON-LD entity missing a property Google needs for rich results (see below) |
+
+Two more rule ids are used in the baseline file and the CI report (annotations, job summary and JSON): `broken-link` from the [broken-link check](#broken-link-check), and `migration-uncovered` from the [migration guard](#migration-guard), for an old URL with no page and no redirect. Both are warnings, or errors with `linkCheck.failOnBroken` or `migration.failOnMissing`.
 
 ```js
 seo({ site, audit: { failOnError: true, minWords: 300 } })
