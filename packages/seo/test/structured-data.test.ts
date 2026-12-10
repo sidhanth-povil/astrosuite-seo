@@ -44,6 +44,12 @@ describe('entity walking', () => {
     expect(messages({ '@type': 'WebSite' }, { '@type': 'Recipe' }, { name: 'no type' }, 42, null)).toEqual([]);
   });
 
+  test('non-string @type values are ignored without throwing', () => {
+    const run = () => messages({ '@type': 5, name: 'X' }, { '@type': [null, { '@id': 'x' }, 7, 'Organization'], name: 'A' }, { '@type': { '@id': 'y' } }, { '@type': [['Organization']] });
+    expect(run).not.toThrow();
+    expect(run()).toEqual(['Organization is missing url']);
+  });
+
   test('empty strings and empty arrays count as missing; every issue is a warning', () => {
     const issues = check({ '@type': 'Organization', name: '  ', url: [] });
     expect(issues.map((i) => [i.level, i.rule, i.message])).toEqual([
