@@ -45,7 +45,7 @@ test('keys leave out messages with counts and use a stable detail id', () => {
   expect(problemKey('img-alt-missing', '/a/')).toBe('img-alt-missing|/a/|');
   expect(problemKey('broken-link', '/a/', '/b/')).toBe('broken-link|/a/|/b/');
   const issues = checkStructuredData(page('/p/', { jsonLd: ['{bad', '{"@type":"Event"}'] }));
-  expect(issues.map((i) => i.detail)).toEqual([undefined, 'Event is missing name', 'Event is missing startDate', 'Event is missing location']);
+  expect(issues.map((i) => i.detail)).toEqual([undefined, 'Event.name', 'Event.startDate', 'Event.location']);
 });
 
 test('known problems never fail the build; one info line counts them', async () => {
@@ -205,11 +205,27 @@ test('unchanged pages produce no new problems after an update', async () => {
 
 test('structured-data problems are keyed by their detail end to end', async () => {
   const html = '<html lang="en"><head><title>Home</title><script type="application/ld+json">{"@type":"Event","location":"x"}</script></head><body><h1>Hi</h1></body></html>';
-  const root = await setup(JSON.stringify({ version: 1, issues: ['description-missing|/|', 'structured-data-missing|/|Event is missing name'] }), html);
+  const root = await setup(JSON.stringify({ version: 1, issues: ['description-missing|/|', 'structured-data-missing|/|Event.name'] }), html);
   const { result, warn } = await run(root, strict);
   await expect(result).resolves.toBeDefined();
   expect(warn).toContainEqual(expect.stringContaining('Event is missing startDate'));
   expect(warn.some((m) => m.includes('Event is missing name'))).toBe(false);
+});
+
+test('structured-data keys have no list positions, so editing a breadcrumb or FAQ keeps known issues known (BL-1)', async () => {
+  const doc = (jsonLd: object[]) =>
+    `<html lang="en"><head><title>Home</title>${jsonLd.map((j) => `<script type="application/ld+json">${JSON.stringify(j)}</script>`).join('')}</head><body><h1>Hi</h1></body></html>`;
+  const crumb = (name?: string) => ({ '@type': 'ListItem', position: 1, item: '/x/', ...(name ? { name } : {}) });
+  const faq = (questions: object[]) => ({ '@type': 'FAQPage', mainEntity: questions });
+  const answered = { '@type': 'Question', name: 'Q', acceptedAnswer: { text: 'A' } };
+  const before = doc([{ '@type': 'BreadcrumbList', itemListElement: [crumb(), crumb('B')] }, faq([{ '@type': 'Question', name: 'Q' }])]);
+  const breadcrumbs = { '@type': 'BreadcrumbList', itemListElement: [crumb('A'), crumb('B'), crumb()] };
+  const after = doc([breadcrumbs, faq([answered, answered, { '@type': 'Question', name: 'Q' }])]);
+  expect(checkStructuredData(page('/', { jsonLd: [JSON.stringify(breadcrumbs)] })).map((i) => i.detail)).toEqual(['BreadcrumbList.itemListElement.name']);
+  expect(await baselineThenRebuild(before, after)).toEqual([]);
+  // A second item missing its name is a true repeat, so it is still new (`#2`).
+  const repeat = doc([{ '@type': 'BreadcrumbList', itemListElement: [crumb(), crumb()] }, faq([{ '@type': 'Question', name: 'Q' }])]);
+  expect(await baselineThenRebuild(before, repeat)).toEqual([expect.stringContaining('BreadcrumbList item 2 is missing name')]);
 });
 
 test('update mode sorts problems that are found out of order', async () => {

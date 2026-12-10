@@ -4,7 +4,12 @@ import type { Page } from './html';
 /** Required properties for Google rich results, checked on top-level JSON-LD entities (and those in `@graph`). */
 
 type Entity = Record<string, unknown>;
-type Check = (entity: Entity, type: string) => string[];
+/** A missing property: the message, and its path from the entity without list positions (`itemListElement.name`). */
+interface Finding {
+  message: string;
+  path: string;
+}
+type Check = (entity: Entity, type: string) => Finding[];
 
 const ARTICLES = new Set(['Article', 'BlogPosting', 'NewsArticle']);
 const ONLINE_ONLY = new Set(['OnlineBusiness', 'OnlineStore']);
@@ -25,8 +30,11 @@ const asList = (value: unknown): unknown[] => (Array.isArray(value) ? value : va
 const present = (value: unknown): boolean =>
   value != null && !(typeof value === 'string' && !value.trim()) && !(Array.isArray(value) && value.length === 0);
 
-const missing = (entity: Entity, label: string, props: string[], note = '') =>
-  props.filter((prop) => !present(entity[prop])).map((prop) => `${label} is missing ${prop}${note}`);
+const finding = (message: string, path: string): Finding => ({ message, path });
+
+/** `at` is the path of `entity` inside the checked one, e.g. `mainEntity.` for an FAQ question. */
+const missing = (entity: Entity, label: string, props: string[], note = '', at = ''): Finding[] =>
+  props.filter((prop) => !present(entity[prop])).map((prop) => finding(`${label} is missing ${prop}${note}`, `${at}${prop}`));
 
 const required = (...props: string[]): Check => (entity, type) => missing(entity, type, props);
 
@@ -34,34 +42,35 @@ const article: Check = (entity, type) => [...missing(entity, type, ['headline'])
 
 const breadcrumbList: Check = (entity, type) => {
   const items = asList(entity.itemListElement);
-  if (!items.length) return [`${type} is missing itemListElement`];
+  if (!items.length) return [finding(`${type} is missing itemListElement`, 'itemListElement')];
   return items.flatMap((raw, i) => {
     const item = isObject(raw) ? raw : {};
     const nested = isObject(item.item) ? item.item : {};
     const label = `${type} item ${i + 1}`;
     const hasUrl = typeof item.item === 'string' ? present(item.item) : present(nested['@id']) || present(nested.url);
     return [
-      ...(present(item.position) ? [] : [`${label} is missing position`]),
-      ...(present(item.name) || present(nested.name) ? [] : [`${label} is missing name`]),
-      ...(hasUrl || i === items.length - 1 ? [] : [`${label} is missing item (URL)`]),
+      ...(present(item.position) ? [] : [finding(`${label} is missing position`, 'itemListElement.position')]),
+      ...(present(item.name) || present(nested.name) ? [] : [finding(`${label} is missing name`, 'itemListElement.name')]),
+      ...(hasUrl || i === items.length - 1 ? [] : [finding(`${label} is missing item (URL)`, 'itemListElement.item')]),
     ];
   });
 };
 
 const faqPage: Check = (entity, type) => {
   const questions = asList(entity.mainEntity);
-  if (!questions.length) return [`${type} is missing mainEntity`];
+  if (!questions.length) return [finding(`${type} is missing mainEntity`, 'mainEntity')];
   return questions.flatMap((raw, i) => {
     const question = isObject(raw) ? raw : {};
     const label = `${type} question ${i + 1}`;
     const answered = asList(question.acceptedAnswer).some((a) => isObject(a) && present(a.text));
-    return [...missing(question, label, ['name']), ...(answered ? [] : [`${label} is missing acceptedAnswer.text`])];
+    const noAnswer = answered ? [] : [finding(`${label} is missing acceptedAnswer.text`, 'mainEntity.acceptedAnswer.text')];
+    return [...missing(question, label, ['name'], '', 'mainEntity.'), ...noAnswer];
   });
 };
 
 const product: Check = (entity, type) => [
   ...missing(entity, type, ['name']),
-  ...(['offers', 'review', 'aggregateRating'].some((p) => present(entity[p])) ? [] : [`${type} is missing offers, review or aggregateRating`]),
+  ...(['offers', 'review', 'aggregateRating'].some((p) => present(entity[p])) ? [] : [finding(`${type} is missing offers, review or aggregateRating`, 'offers')]),
 ];
 
 // A Map, not an object literal, so an @type like "constructor" or "__proto__" can't hit Object.prototype.
@@ -104,7 +113,9 @@ function checkBlock(json: string, index: number, page: string): Issue[] {
   }
   return entities(data).flatMap((entity) =>
     typesOf(entity).flatMap((type) =>
-      (checkFor(type)?.(entity, type) ?? []).map((message): Issue => ({ level: 'warning', rule: 'structured-data-missing', page, message, detail: message })),
+      (checkFor(type)?.(entity, type) ?? []).map(
+        ({ message, path }): Issue => ({ level: 'warning', rule: 'structured-data-missing', page, message, detail: `${type}.${path}` }),
+      ),
     ),
   );
 }
