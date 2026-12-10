@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -173,4 +173,18 @@ test('the build writes the report before failing, with known baseline problems m
     '::error title=SEO broken-link::/: Broken link: /missing/',
     expect.stringMatching(/^::error title=SEO description-missing::\/: /),
   ]);
+});
+
+test('the JSON report path may not leave the project root through a symlink (SEC-8)', async () => {
+  dir = await mkdtemp(join(tmpdir(), 'astrosuite-seo-report-'));
+  const outside = await mkdtemp(join(tmpdir(), 'astrosuite-seo-out-'));
+  try {
+    await symlink(outside, join(dir, 'link'));
+    await expect(writeReport([], { json: 'link/sub/seo.json', github: false }, { root: dir, env: {}, print: noop })).rejects.toThrow(
+      /\[astrosuite-seo\] report\.json link\/sub\/seo\.json is outside the project root/,
+    );
+    await expect(readFile(join(outside, 'sub/seo.json'), 'utf8')).rejects.toThrow();
+  } finally {
+    await rm(outside, { recursive: true, force: true });
+  }
 });

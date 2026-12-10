@@ -1,6 +1,7 @@
 import { access, readFile, realpath } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileExists } from './links';
+import { pathInsideRoot } from './paths';
 import { astroRedirectPattern, matchesAny, parseNetlifyToml, parseRedirectsFile, parseVercelJson } from './redirects';
 
 /** Old URLs (or a project file listing them) that must still resolve after the move to Astro. */
@@ -27,24 +28,15 @@ type Warn = (message: string) => void;
 const MAX_INDEX_DEPTH = 5;
 const REMOTE = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
 
-/** True when `path` is `root` or lies inside it (lexically). */
-export const isInside = (root: string, path: string): boolean => {
-  const rel = relative(root, path);
-  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
-};
-
-/** Resolves `target` and refuses anything outside the project root (already a real path), symlinks included. */
+/** Resolves `target` and refuses anything outside the project root, symlinks included. */
 async function safePath(root: string, target: string, label: string): Promise<string> {
-  const outside = new Error(`[astrosuite-seo] migration.urls file ${label} is outside the project root.`);
-  if (!isInside(root, target)) throw outside;
-  let real: string;
+  const file = await pathInsideRoot(root, target, () => new Error(`[astrosuite-seo] migration.urls file ${label} is outside the project root.`));
   try {
-    real = await realpath(target);
+    await access(file);
   } catch {
     throw new Error(`[astrosuite-seo] migration.urls file not found: ${label}`);
   }
-  if (!isInside(root, real)) throw outside;
-  return real;
+  return file;
 }
 
 function decodeXml(text: string): string {

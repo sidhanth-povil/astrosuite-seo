@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -245,4 +245,19 @@ test('the baseline option defaults to off and rejects bad values', () => {
     expect(resolveConfig({ site: { name: 'S' }, baseline: {} }, {}, { SEO_BASELINE: value }).baseline).toEqual({ path: 'seo-baseline.json', update: false });
   }
   expect(resolveConfig({ site: { name: 'S' }, baseline: {} }, {}, { SEO_BASELINE: 'update' }).baseline).toEqual({ path: 'seo-baseline.json', update: true });
+});
+
+test('the baseline path must stay inside the project root, symlinks included (SEC-8)', async () => {
+  const root = await setup();
+  const outside = await mkdtemp(join(tmpdir(), 'astrosuite-seo-out-'));
+  try {
+    await symlink(outside, join(root, 'link'));
+    for (const path of ['../seo-baseline.json', join(outside, 'seo-baseline.json'), 'link/seo-baseline.json']) {
+      const { result } = await run(root, { baseline: { path } }, { SEO_BASELINE: 'update' });
+      await expect(result).rejects.toThrow(/\[astrosuite-seo\] Baseline file .* is outside the project root/);
+    }
+    await expect(readFile(join(outside, 'seo-baseline.json'), 'utf8')).rejects.toThrow();
+  } finally {
+    await rm(outside, { recursive: true, force: true });
+  }
 });

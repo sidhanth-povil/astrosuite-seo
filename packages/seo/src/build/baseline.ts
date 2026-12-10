@@ -1,7 +1,8 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { dirname } from 'node:path';
 import type { AstroIntegrationLogger } from 'astro';
 import { z } from 'astro/zod';
+import { pathInsideRoot } from './paths';
 
 /** Baseline mode: problems already listed in the baseline file are "known" and never fail the build. */
 export interface BaselineOptions {
@@ -76,8 +77,8 @@ export async function openBaseline(
   logger: AstroIntegrationLogger,
 ): Promise<Baseline> {
   if (options === false) return OFF;
-  const file = resolve(root, options.path);
   const label = options.path;
+  const file = await pathInsideRoot(root, label, () => new Error(`[astrosuite-seo] Baseline file ${label} is outside the project root.`));
   const seen = new Set<string>();
 
   if (options.update) {

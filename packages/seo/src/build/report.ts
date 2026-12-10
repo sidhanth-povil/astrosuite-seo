@@ -1,6 +1,6 @@
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
-import { isInside } from './migration';
+import { dirname } from 'node:path';
+import { pathInsideRoot } from './paths';
 import type { CheckedProblem } from './problems';
 
 /** CI report options, resolved: `json` is a path relative to the project root, or false. */
@@ -107,8 +107,7 @@ export function jsonReport(problems: readonly CheckedProblem[]): JsonReport {
 }
 
 async function writeJson(problems: readonly CheckedProblem[], path: string, root: string): Promise<void> {
-  const file = resolve(root, path);
-  if (!isInside(root, file)) throw new Error(`[astrosuite-seo] report.json ${path} is outside the project root.`);
+  const file = await pathInsideRoot(root, path, () => new Error(`[astrosuite-seo] report.json ${path} is outside the project root.`));
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, `${JSON.stringify(jsonReport(problems), null, 2)}\n`);
 }
