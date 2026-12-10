@@ -83,8 +83,17 @@ describe('BreadcrumbList', () => {
     ]);
   });
 
+  test('a blank item URL counts as missing', () => {
+    const list = { '@type': 'BreadcrumbList', itemListElement: [{ position: 1, name: 'Home', item: '' }, { position: 2, name: 'Mid', item: '  ' }, { position: 3, name: 'Here' }] };
+    expect(messages(list)).toEqual(['BreadcrumbList item 1 is missing item (URL)', 'BreadcrumbList item 2 is missing item (URL)']);
+  });
+
   test('accepts the name and URL on a nested item object', () => {
-    const list = { '@type': 'BreadcrumbList', itemListElement: [{ position: 1, item: { '@id': 'https://a.test/', name: 'Home' } }, { position: 2, name: 'Here' }] };
+    const list = { '@type': 'BreadcrumbList', itemListElement: [
+      { position: 1, item: { '@id': 'https://a.test/', name: 'Home' } },
+      { position: 2, item: { url: 'https://a.test/b/', name: 'Section' } },
+      { position: 3, name: 'Here' },
+    ] };
     expect(messages(list)).toEqual([]);
   });
 });
@@ -104,10 +113,22 @@ describe('FAQPage', () => {
   });
 });
 
+describe('unknown types', () => {
+  test.each(['constructor', '__proto__', 'toString', 'valueOf', 'hasOwnProperty', 'isPrototypeOf', 'https://schema.org/constructor'])(
+    '@type %s is ignored, not looked up on Object.prototype',
+    (type) => {
+      expect(check({ '@type': type, name: 'X' })).toEqual([]);
+    },
+  );
+});
+
 describe('Product and Event', () => {
   test('Product needs a name and one of offers, review or aggregateRating', () => {
     expect(messages({ '@type': 'Product' })).toEqual(['Product is missing name', 'Product is missing offers, review or aggregateRating']);
-    expect(messages({ '@type': 'Product', name: 'P', aggregateRating: { ratingValue: 4 } })).toEqual([]);
+  });
+
+  test.each(['offers', 'review', 'aggregateRating'])('Product with a name and only %s passes', (prop) => {
+    expect(messages({ '@type': 'Product', name: 'P', [prop]: { '@type': 'Thing' } })).toEqual([]);
   });
 
   test('Event needs name, startDate and location', () => {

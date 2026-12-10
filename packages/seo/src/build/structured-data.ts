@@ -64,20 +64,21 @@ const product: Check = (entity, type) => [
   ...(['offers', 'review', 'aggregateRating'].some((p) => present(entity[p])) ? [] : [`${type} is missing offers, review or aggregateRating`]),
 ];
 
-const CHECKS: Record<string, Check> = {
-  Organization: required('name', 'url'),
-  BreadcrumbList: breadcrumbList,
-  FAQPage: faqPage,
-  Product: product,
-  Event: required('name', 'startDate', 'location'),
-};
+// A Map, not an object literal, so an @type like "constructor" or "__proto__" can't hit Object.prototype.
+const CHECKS = new Map<string, Check>([
+  ['Organization', required('name', 'url')],
+  ['BreadcrumbList', breadcrumbList],
+  ['FAQPage', faqPage],
+  ['Product', product],
+  ['Event', required('name', 'startDate', 'location')],
+]);
 
 const isLocalBusiness = (type: string) => !ONLINE_ONLY.has(type) && (LOCAL_SUFFIX.test(type) || LOCAL_TYPES.has(type));
 
 function checkFor(type: string): Check | undefined {
   if (ARTICLES.has(type)) return article;
   if (isLocalBusiness(type)) return required('name', 'address');
-  return CHECKS[type];
+  return CHECKS.get(type);
 }
 
 /** `@type` names without a schema.org prefix, e.g. `https://schema.org/Event` or `schema:Event` becomes `Event`. */
