@@ -186,6 +186,8 @@ Disallowed paths and pages marked `noindex` are left out of the sitemap, `llms.t
 
 `disallow` paths are full paths from the site root, so they include your Astro `base` (`/blog/admin/`). They are matched the way crawlers match them: `*` matches anything (`/drafts/*`), a trailing `$` ends the match (`/*.pdf$`), and non-ASCII paths can be written plainly (`/café/`) or percent-encoded (`/caf%C3%A9/`).
 
+`sitemap` is the URL on the `Sitemap:` line (default `sitemap-index.xml`, the file `@astrojs/sitemap` writes). A relative value is resolved against your `site` and Astro `base`, so with `base: '/blog'` the line reads `https://example.com/blog/sitemap-index.xml`. A value starting with `/` is taken from the domain root, and a full URL is used as is.
+
 #### AI crawlers
 
 Tell AI systems how they may use your content with a [Content Signals](https://contentsignals.org) line. Only the keys you give are written, into the `User-agent: *` group:

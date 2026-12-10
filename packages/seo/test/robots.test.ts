@@ -42,6 +42,17 @@ describe('buildRobotsTxt', () => {
     expect(txt).toContain('Disallow: /admin/\nDisallow: /styleguide/\n');
   });
 
+  test('links the sitemap under the Astro base, where @astrojs/sitemap writes it (STR-6)', () => {
+    const line = (base: string, sitemap?: string) =>
+      buildRobotsTxt({ site: 'https://example.com', base, indexable: true, ...(sitemap ? { sitemap } : {}) }).split('\n').find((l) => l.startsWith('Sitemap:'));
+    expect(line('/blog')).toBe('Sitemap: https://example.com/blog/sitemap-index.xml');
+    expect(line('/blog/')).toBe('Sitemap: https://example.com/blog/sitemap-index.xml');
+    expect(line('/')).toBe('Sitemap: https://example.com/sitemap-index.xml');
+    expect(line('/blog', 'maps/custom.xml')).toBe('Sitemap: https://example.com/blog/maps/custom.xml');
+    expect(line('/blog', '/root-sitemap.xml')).toBe('Sitemap: https://example.com/root-sitemap.xml');
+    expect(line('/blog', 'https://cdn.example.com/s.xml')).toBe('Sitemap: https://cdn.example.com/s.xml');
+  });
+
   test('omits the sitemap line when there is no site URL', () => {
     expect(buildRobotsTxt({ indexable: true })).not.toContain('Sitemap:');
   });

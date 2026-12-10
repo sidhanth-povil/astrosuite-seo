@@ -40,6 +40,13 @@ describe('astrosuite-seo integration', () => {
     expect(await read('robots.txt')).toBe('User-agent: *\nAllow: /\nDisallow: /admin/\n\nSitemap: https://example.com/sitemap-index.xml\n');
   }, 60_000);
 
+  test('robots.txt links the sitemap under the Astro base (STR-6)', async () => {
+    await build({ root, base: '/blog', outDir: outDir('robots-base'), site: 'https://example.com', logLevel: 'error', integrations: [seo({ site: { name: 'F' }, indexable: true, audit: false, linkCheck: false })] });
+    const robots = await readFile(`${outDir('robots-base')}robots.txt`, 'utf8');
+    expect(robots).toContain('Sitemap: https://example.com/blog/sitemap-index.xml\n');
+    await expect(readFile(`${outDir('robots-base')}sitemap-index.xml`, 'utf8')).resolves.toContain('https://example.com/blog/sitemap-0.xml');
+  }, 60_000);
+
   test('writes a blocking robots.txt when not indexable', async () => {
     const read = await buildFixture('preview', { indexable: false });
     expect(await read('robots.txt')).toBe('User-agent: *\nDisallow: /\n');

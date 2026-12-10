@@ -55,6 +55,8 @@ export interface ContentSignal {
 
 export interface RobotsOptions {
   site?: string | undefined;
+  /** Astro `base`: the sitemap is served under it. Default `/`. */
+  base?: string | undefined;
   indexable: boolean;
   disallow?: string[] | undefined;
   sitemap?: string | undefined;
@@ -89,12 +91,18 @@ function contentSignalLine(signal: ContentSignal = {}): string[] {
   return parts.length ? [`Content-Signal: ${parts.join(', ')}`] : [];
 }
 
+const asDir = (path: string): string => (path.endsWith('/') ? path : `${path}/`);
+
+/** `sitemap` resolved like a link on the home page: relative to the site URL plus base, a full URL or `/path` as is. */
+const sitemapUrl = (sitemap: string, site: string, base: string): string =>
+  new URL(sitemap, new URL(asDir(base).replace(/^\/+/, ''), asDir(site))).href;
+
 export function buildRobotsTxt(options: RobotsOptions): string {
-  const { site, indexable, disallow = [], sitemap = 'sitemap-index.xml', contentSignal, blockAiTraining = false } = options;
+  const { site, base = '/', indexable, disallow = [], sitemap = 'sitemap-index.xml', contentSignal, blockAiTraining = false } = options;
   if (!indexable) return 'User-agent: *\nDisallow: /\n';
 
   const rules = ['User-agent: *', ...contentSignalLine(contentSignal), 'Allow: /', ...disallow.map((path) => `Disallow: ${path}`)];
   const groups = [rules, ...(blockAiTraining ? [[...AI_TRAINING_BOTS.map((bot) => `User-agent: ${bot}`), 'Disallow: /']] : [])];
-  const sitemapLine = site ? `\nSitemap: ${new URL(sitemap, site.endsWith('/') ? site : `${site}/`).href}\n` : '';
+  const sitemapLine = site ? `\nSitemap: ${sitemapUrl(sitemap, site, base)}\n` : '';
   return `${groups.map((g) => g.join('\n')).join('\n\n')}\n${sitemapLine}`;
 }

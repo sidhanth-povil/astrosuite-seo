@@ -104,6 +104,8 @@ type Parsed = z.output<typeof optionsSchema>;
 
 export interface ResolvedConfig extends Omit<Parsed, 'site' | 'indexable' | 'baseline' | 'report'> {
   url?: string | undefined;
+  /** Astro `base`, e.g. `/blog`; `/` without one. */
+  base: string;
   /** `update` is true when the build runs with `SEO_BASELINE=update`. */
   baseline: false | { path: string; update: boolean };
   report: false | { json: string | false; github: boolean };
@@ -111,7 +113,11 @@ export interface ResolvedConfig extends Omit<Parsed, 'site' | 'indexable' | 'bas
   site: Parsed['site'] & { name: string; titleTemplate: string };
 }
 
-export function resolveConfig(options: SeoOptions = {}, astro: { site?: string | undefined }, env: Env): ResolvedConfig {
+export function resolveConfig(
+  options: SeoOptions = {},
+  astro: { site?: string | undefined; base?: string | undefined },
+  env: Env,
+): ResolvedConfig {
   const result = optionsSchema.safeParse(options);
   if (!result.success) {
     const issues = result.error.issues.map((i) => `  - ${i.path.join('.') || '(root)'}: ${i.message}`).join('\n');
@@ -125,6 +131,7 @@ export function resolveConfig(options: SeoOptions = {}, astro: { site?: string |
     baseline: baseline === false ? false : { ...baseline, update: env.SEO_BASELINE === 'update' },
     report: report === false ? false : { json: report.json, github: report.github ?? env.GITHUB_ACTIONS === 'true' },
     url: astro.site,
+    base: astro.base ?? '/',
     indexable: indexable ?? isIndexable(env),
     site: { ...site, name, titleTemplate: site.titleTemplate ?? `%s | ${name}` },
   };

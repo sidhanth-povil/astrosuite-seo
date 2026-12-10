@@ -11,18 +11,16 @@ const VIRTUAL_ID = 'astrosuite-seo:config';
 
 export default function seo(options: SeoOptions = {}): AstroIntegration {
   let config: ResolvedConfig;
-  let base = '/';
   let project: MigrationProject | undefined;
   /** Noindex pages found in our astro:build:done, which runs before @astrojs/sitemap's (it is added after us). */
   let noindex = new Set<string>();
-  const isNoindex = (page: string) => noindex.has(pageKey(stripBase(new URL(page).pathname, base)));
+  const isNoindex = (page: string) => noindex.has(pageKey(stripBase(new URL(page).pathname, config.base)));
 
   return {
     name: 'astrosuite-seo',
     hooks: {
       'astro:config:setup': ({ config: astroConfig, injectRoute, updateConfig, logger }) => {
-        config = resolveConfig(options, { site: astroConfig.site }, process.env);
-        base = astroConfig.base;
+        config = resolveConfig(options, { site: astroConfig.site, base: astroConfig.base }, process.env);
         if (!config.indexable) logger.info('Preview build detected: pages are marked noindex.');
 
         const integrations: AstroIntegration[] = [];
@@ -62,7 +60,7 @@ export default function seo(options: SeoOptions = {}): AstroIntegration {
         };
       },
       'astro:build:done': async ({ dir, logger }) => {
-        noindex = new Set((await runBuildChecks(config, dir, base, logger, project)).map(pageKey));
+        noindex = new Set((await runBuildChecks(config, dir, config.base, logger, project)).map(pageKey));
       },
     },
   };
