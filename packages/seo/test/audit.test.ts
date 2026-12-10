@@ -63,6 +63,14 @@ describe('description-truncated', () => {
   test('a normal description passes', () => {
     expect(rulesFor('/', [page('/')])).not.toContain('description-truncated');
   });
+
+  test.each(['Wait... our band plays weddings across Chicago and the Midwest', 'Wait… our band plays weddings across Chicago and the Midwest', 'Read more about our band and what we do..'])(
+    'does not flag %j (ellipsis only counts at the end)',
+    (description) => {
+      const p = parsePage('/', `<html lang="en"><head><title>T</title><meta name="description" content="${description}"></head><body><h1>H</h1></body></html>`);
+      expect(rules([p]).map((i) => i.rule)).not.toContain('description-truncated');
+    },
+  );
 });
 
 describe('img-alt-filename', () => {
@@ -73,7 +81,7 @@ describe('img-alt-filename', () => {
     },
   );
 
-  test.each(['', 'A band playing on stage', 'Screenshot of the booking form', 'Group photo of the band'])('does not flag alt=%j', (alt) => {
+  test.each(['', 'A band playing on stage', 'Screenshot of the booking form', 'Group photo of the band', 'Download the .png version of our logo'])('does not flag alt=%j', (alt) => {
     expect(rulesFor('/', [page('/', { body: `<img src="/a.png" alt="${alt}">` })])).not.toContain('img-alt-filename');
   });
 
