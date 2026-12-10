@@ -123,6 +123,18 @@ describe('astrosuite-seo integration', () => {
     expect(await off('llms.txt')).toContain('# Fixture');
   }, 60_000);
 
+  test('llms files use the Astro base and leave out robots.txt-disallowed pages (AIR-1, SEC-AI-1)', async () => {
+    const options = { site: { name: 'Fixture' }, indexable: true, robots: { disallow: ['/blog/canonical/'] } };
+    await build({ root, outDir: outDir('llms-base'), site: 'https://example.com', base: '/blog', logLevel: 'error', integrations: [seo(options)] });
+    const read = (file: string) => readFile(`${outDir('llms-base')}${file}`, 'utf8');
+    const full = await read('llms-full.txt');
+    const txt = await read('llms.txt');
+    expect(full).toContain('URL: https://example.com/blog/seo/\n');
+    expect(txt).toContain('(https://example.com/blog/seo/)');
+    expect(full).not.toContain('canonical/');
+    expect(txt).not.toContain('canonical/');
+  }, 60_000);
+
   test('writes AI crawler rules into robots.txt', async () => {
     const read = await buildFixture('robots-ai', { indexable: true, robots: { contentSignal: { search: true, aiTrain: false }, blockAiTraining: true } });
     const txt = await read('robots.txt');

@@ -35,19 +35,20 @@ function report(logger: AstroIntegrationLogger, lines: string[]) {
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 async function writeLlms(
-  options: { exclude: string[]; full: boolean },
+  options: { exclude: string[]; full: boolean; disallow: string[] },
   site: LlmsSite,
   pages: Page[],
   dir: URL,
   files: Set<string>,
   logger: AstroIntegrationLogger,
 ): Promise<void> {
-  const n = llmsPages(pages, options.exclude).length;
-  await writeFile(new URL('llms.txt', dir), buildLlmsTxt(site, pages, options.exclude));
+  const { exclude, disallow } = options;
+  const n = llmsPages(site, pages, exclude, disallow).length;
+  await writeFile(new URL('llms.txt', dir), buildLlmsTxt(site, pages, exclude, disallow));
   files.add('/llms.txt');
   logger.info(`llms.txt written (${plural(n, 'page')}).`);
   if (!options.full) return;
-  const full = buildLlmsFullTxt(site, pages, options.exclude);
+  const full = buildLlmsFullTxt(site, pages, exclude, disallow);
   await writeFile(new URL('llms-full.txt', dir), full);
   files.add('/llms-full.txt');
   logger.info(`llms-full.txt written (${plural(n, 'page')}, ${(Buffer.byteLength(full) / 1024).toFixed(1)} KB).`);
@@ -61,7 +62,11 @@ export async function runBuildChecks(config: ResolvedConfig, dir: URL, base: str
 
   if (config.llms !== false) {
     if (!config.url) logger.warn('Set `site` in astro.config to generate llms.txt.');
-    else await writeLlms(config.llms, { ...config.site, url: config.url }, pages, dir, files, logger);
+    else {
+      // Pages that robots.txt disallows must not leak their text through /llms-full.txt.
+      const disallow = config.robots === false ? [] : config.robots.disallow;
+      await writeLlms({ ...config.llms, disallow }, { ...config.site, url: config.url, base }, pages, dir, files, logger);
+    }
   }
 
   if (config.linkCheck !== false) {

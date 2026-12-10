@@ -15,7 +15,7 @@ export interface Page {
   imageAlts: string[];
   /** Visible words in <body>, leaving out scripts, styles, navigation, header and footer. */
   wordCount: number;
-  /** Plain text of `<main>` (else `<body>` minus scripts, styles, navigation, header and footer), whitespace collapsed. */
+  /** Plain text of `<main>` minus scripts and styles (else `<body>` minus those, navigation, header and footer), whitespace collapsed. */
   mainText: string;
   /** Raw text of every `<script type="application/ld+json">` block, in page order. */
   jsonLd: string[];
@@ -24,7 +24,10 @@ export interface Page {
 // Leave `pre` out of node-html-parser's default raw-text elements so Shiki code blocks parse as markup, not text.
 const RAW_TEXT = { script: true, noscript: true, style: true };
 
-const HIDDEN = new Set(['script', 'style', 'noscript', 'template', 'nav', 'header', 'footer', 'head']);
+// Never visible text.
+const NON_TEXT = new Set(['script', 'style', 'noscript', 'template', 'head']);
+// Page chrome as well: left out when reading the whole <body>, but kept inside <main> (an article's <header>, say).
+const HIDDEN = new Set([...NON_TEXT, 'nav', 'header', 'footer']);
 
 // Elements that break words. Inline elements (a, code, span, ...) join their text without a gap, so "docs</a>," stays one word.
 const BLOCK = new Set([
@@ -40,16 +43,21 @@ const WORD_START = /^[\p{L}\p{N}]/u;
 const joinInline = (left: string, right: string): string =>
   WORD_END.test(left) && WORD_START.test(right) ? `${left} ${right}` : left + right;
 
-function visibleText(node: Node): string {
+function visibleText(node: Node, hidden: ReadonlySet<string> = HIDDEN): string {
   if (node.nodeType === NodeType.TEXT_NODE) return node.text;
   const tag = (node as HTMLElement).tagName?.toLowerCase();
-  if (node.nodeType !== NodeType.ELEMENT_NODE || HIDDEN.has(tag)) return '';
-  const inner = node.childNodes.map(visibleText).reduce(joinInline, '');
+  if (node.nodeType !== NodeType.ELEMENT_NODE || hidden.has(tag)) return '';
+  const inner = node.childNodes.map((child) => visibleText(child, hidden)).reduce(joinInline, '');
   return BLOCK.has(tag) ? ` ${inner} ` : inner;
 }
 
 function countWords(root: HTMLElement): number {
   return visibleText(root).split(/\s+/).filter(Boolean).length;
+}
+
+function mainContent(root: HTMLElement, body: HTMLElement): string {
+  const main = root.querySelector('main');
+  return main ? visibleText(main, NON_TEXT) : visibleText(body);
 }
 
 const collapse = (value: string) => value.replace(/\s+/g, ' ').trim();
@@ -74,7 +82,7 @@ export function parsePage(path: string, html: string): Page {
     imagesWithoutAlt: root.querySelectorAll('img').filter((img) => !img.hasAttribute('alt')).map((img) => img.getAttribute('src') ?? ''),
     imageAlts: root.querySelectorAll('img').flatMap((img) => text(img.getAttribute('alt')) ?? []),
     wordCount: countWords(body),
-    mainText: collapse(visibleText(root.querySelector('main') ?? body)),
+    mainText: collapse(mainContent(root, body)),
     jsonLd: root.querySelectorAll('script').filter(isJsonLd).map((s) => s.rawText),
   };
 }

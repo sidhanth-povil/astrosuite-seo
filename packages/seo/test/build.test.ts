@@ -52,6 +52,15 @@ describe('parsePage mainText', () => {
     const body = '<nav>Nav</nav><header>Top</header><style>p{}</style><h1>Title</h1><p>Body text</p><script>y()</script><footer>Foot</footer>';
     expect(parsePage('/', html('<title>T</title>', body)).mainText).toBe('Title Body text');
   });
+
+  test('reads only <main> when there is one, leaving out content around it (TG-AI1)', () => {
+    expect(parsePage('/', html('', '<aside>Sidebar</aside><main><p>Core</p></main><div>Banner</div>')).mainText).toBe('Core');
+  });
+
+  test('keeps header, footer and nav inside <main> (AIR-2)', () => {
+    const body = '<main><article><header><h1>Big Title</h1><p>By Jane</p></header><p>Text.</p><footer>Sources</footer></article></main>';
+    expect(parsePage('/', html('', body)).mainText).toBe('Big Title By Jane Text. Sources');
+  });
 });
 
 describe('buildLlmsFullTxt', () => {
@@ -69,6 +78,27 @@ describe('buildLlmsFullTxt', () => {
         '## Home\n\nURL: https://x.test/\n\nWelcome We play live.\n\n' +
         '## /faq/\n\nURL: https://x.test/faq/\n\nFAQ\n',
     );
+  });
+
+  test('collapses a multi-line <title> into a one-line heading (TG-AI3)', () => {
+    const page = parsePage('/', html('<title>Line one\n  line two</title>', '<p>x</p>'));
+    expect(buildLlmsFullTxt({ name: 'S', url: 'https://x.test' }, [page], [])).toContain('\n## Line one line two\n');
+  });
+
+  test('prefixes URLs with the Astro base (AIR-1)', () => {
+    const site = { name: 'S', url: 'https://x.test', base: '/blog/' };
+    const page = parsePage('/faq/', html('<title>FAQ</title>', '<p>x</p>'));
+    expect(buildLlmsFullTxt(site, [page], [])).toContain('URL: https://x.test/blog/faq/\n');
+    expect(buildLlmsTxt(site, [page], [])).toContain('- [FAQ](https://x.test/blog/faq/)');
+  });
+
+  test('leaves out robots.txt-disallowed pages, matched with the base like robots.txt (SEC-AI-1)', () => {
+    const site = { name: 'S', url: 'https://x.test', base: '/blog' };
+    const ps = [parsePage('/drafts/secret/', html('<title>Draft</title>', '<main>Unreleased pricing</main>')), parsePage('/faq/', html('<title>FAQ</title>'))];
+    const full = buildLlmsFullTxt(site, ps, [], ['/blog/drafts/']);
+    expect(full).not.toContain('Unreleased');
+    expect(full).toContain('## FAQ');
+    expect(buildLlmsTxt(site, ps, [], ['/blog/drafts/'])).not.toContain('drafts');
   });
 
   test('is just the header when there are no pages', () => {

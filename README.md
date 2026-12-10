@@ -88,7 +88,7 @@ Allows everything and links the sitemap. On preview builds it disallows everythi
 seo({ site, robots: { disallow: ['/admin/'] } })
 ```
 
-Disallowed paths and pages marked `noindex` are left out of the sitemap automatically. Your own `sitemap.filter` still runs on top.
+Disallowed paths and pages marked `noindex` are left out of the sitemap, `llms.txt` and `llms-full.txt` automatically. Your own `sitemap.filter` still runs on top.
 
 #### AI crawlers
 
@@ -113,7 +113,7 @@ Built on the official [`@astrojs/sitemap`](https://docs.astro.build/en/guides/in
 
 Lists every indexable page with its title and description, following [llmstxt.org](https://llmstxt.org). Exclude sections with `llms: { exclude: ['/drafts/'] }`.
 
-It also writes `llms-full.txt`: the same pages, each as a `## Title` heading, its URL and the page's text, so an AI tool can read your whole site in one file. The text comes from `<main>`, or from `<body>` without scripts, styles, navigation, header and footer when there is no `<main>`. Turn it off with `llms: { full: false }`.
+It also writes `llms-full.txt`: the same pages, each as a `## Title` heading, its URL and the page's text, so an AI tool can read your whole site in one file. The text comes from `<main>` (everything in it except scripts and styles), or from `<body>` without scripts, styles, navigation, header and footer when there is no `<main>`. Turn it off with `llms: { full: false }`.
 
 ### Broken-link check
 
