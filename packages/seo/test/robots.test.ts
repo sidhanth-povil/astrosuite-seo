@@ -49,4 +49,30 @@ describe('buildRobotsTxt', () => {
   test('does not double the slash when site ends with one', () => {
     expect(buildRobotsTxt({ site: 'https://example.com/', indexable: true })).toContain('Sitemap: https://example.com/sitemap-index.xml');
   });
+
+  test('emits a Content-Signal line in the * group with only the keys given', () => {
+    const txt = buildRobotsTxt({ indexable: true, contentSignal: { search: true, aiInput: true, aiTrain: false } });
+    expect(txt).toBe('User-agent: *\nContent-Signal: search=yes, ai-input=yes, ai-train=no\nAllow: /\n');
+    expect(buildRobotsTxt({ indexable: true, contentSignal: { aiTrain: false } })).toContain('Content-Signal: ai-train=no\n');
+  });
+
+  test('emits no Content-Signal line for an empty signal object', () => {
+    expect(buildRobotsTxt({ indexable: true, contentSignal: {} })).not.toContain('Content-Signal');
+  });
+
+  test('blockAiTraining disallows training-only crawlers but not search and answer bots', () => {
+    const txt = buildRobotsTxt({ site: 'https://example.com', indexable: true, disallow: ['/admin/'], blockAiTraining: true });
+    const bots = ['GPTBot', 'ClaudeBot', 'anthropic-ai', 'Google-Extended', 'CCBot', 'Applebot-Extended', 'Bytespider', 'meta-externalagent'];
+    expect(txt).toBe(
+      'User-agent: *\nAllow: /\nDisallow: /admin/\n\n' +
+        bots.map((b) => `User-agent: ${b}\n`).join('') +
+        'Disallow: /\n\nSitemap: https://example.com/sitemap-index.xml\n',
+    );
+    for (const bot of ['OAI-SearchBot', 'PerplexityBot', 'Claude-SearchBot']) expect(txt).not.toContain(bot);
+  });
+
+  test('preview builds still block everyone, ignoring the AI options', () => {
+    const txt = buildRobotsTxt({ indexable: false, blockAiTraining: true, contentSignal: { search: true } });
+    expect(txt).toBe('User-agent: *\nDisallow: /\n');
+  });
 });

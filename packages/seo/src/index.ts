@@ -64,4 +64,5 @@ function isDisallowed(page: string, config: ResolvedConfig): boolean {
 
 export { resolveConfig } from './config';
 export type { ResolvedConfig, SeoOptions } from './config';
-export { buildRobotsTxt, isIndexable } from './robots';
+export { AI_TRAINING_BOTS, buildRobotsTxt, isIndexable } from './robots';
+export type { ContentSignal } from './robots';

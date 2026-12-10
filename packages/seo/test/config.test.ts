@@ -37,6 +37,22 @@ describe('resolveConfig', () => {
     expect(cfg).toMatchObject({ robots: false, sitemap: false, llms: false, linkCheck: false, audit: false });
   });
 
+  test('defaults the AI options: llms-full.txt on, AI training crawlers allowed', () => {
+    const cfg = resolveConfig({ site: { name: 'Example' } }, astro, {});
+    expect(cfg.llms).toMatchObject({ full: true });
+    expect(cfg.robots).toMatchObject({ blockAiTraining: false });
+    expect(cfg.robots === false ? null : cfg.robots.contentSignal).toBeUndefined();
+  });
+
+  test('accepts robots.contentSignal and rejects unknown signal keys', () => {
+    const cfg = resolveConfig({ site: { name: 'Example' }, robots: { contentSignal: { search: true, aiTrain: false } } }, astro, {});
+    expect(cfg.robots).toMatchObject({ contentSignal: { search: true, aiTrain: false } });
+    const typo = { site: { name: 'Example' }, robots: { contentSignal: { ai_train: false } } } as never;
+    expect(() => resolveConfig(typo, astro, {})).toThrow(/robots\.contentSignal/);
+    // ponytail: zod 4 reports type errors inside a feature() union only as "robots: Invalid input".
+    expect(() => resolveConfig({ site: { name: 'Example' }, robots: { contentSignal: { search: 'yes' } } } as never, astro, {})).toThrow(/robots/);
+  });
+
   test('works without an Astro site URL', () => {
     expect(resolveConfig({ site: { name: 'Example' } }, {}, {}).url).toBeUndefined();
   });

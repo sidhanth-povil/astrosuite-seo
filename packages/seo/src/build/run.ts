@@ -6,7 +6,7 @@ import type { ResolvedConfig } from '../config';
 import { auditPages } from './audit';
 import { parsePage, type Page } from './html';
 import { findBrokenLinks } from './links';
-import { buildLlmsTxt } from './llms';
+import { buildLlmsFullTxt, buildLlmsTxt, llmsPages, type LlmsSite } from './llms';
 
 const MAX_LISTED = 20;
 
@@ -32,6 +32,27 @@ function report(logger: AstroIntegrationLogger, lines: string[]) {
   if (lines.length > MAX_LISTED) logger.warn(`...and ${lines.length - MAX_LISTED} more`);
 }
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+async function writeLlms(
+  options: { exclude: string[]; full: boolean },
+  site: LlmsSite,
+  pages: Page[],
+  dir: URL,
+  files: Set<string>,
+  logger: AstroIntegrationLogger,
+): Promise<void> {
+  const n = llmsPages(pages, options.exclude).length;
+  await writeFile(new URL('llms.txt', dir), buildLlmsTxt(site, pages, options.exclude));
+  files.add('/llms.txt');
+  logger.info(`llms.txt written (${plural(n, 'page')}).`);
+  if (!options.full) return;
+  const full = buildLlmsFullTxt(site, pages, options.exclude);
+  await writeFile(new URL('llms-full.txt', dir), full);
+  files.add('/llms-full.txt');
+  logger.info(`llms-full.txt written (${plural(n, 'page')}, ${(Buffer.byteLength(full) / 1024).toFixed(1)} KB).`);
+}
+
 /** Runs the post-build checks and returns the site paths of noindex pages, for the sitemap filter. */
 export async function runBuildChecks(config: ResolvedConfig, dir: URL, base: string, logger: AstroIntegrationLogger): Promise<string[]> {
   if (config.llms === false && config.linkCheck === false && config.audit === false && config.sitemap === false) return [];
@@ -40,12 +61,7 @@ export async function runBuildChecks(config: ResolvedConfig, dir: URL, base: str
 
   if (config.llms !== false) {
     if (!config.url) logger.warn('Set `site` in astro.config to generate llms.txt.');
-    else {
-      await writeFile(new URL('llms.txt', dir), buildLlmsTxt({ ...config.site, url: config.url }, pages, config.llms.exclude));
-      files.add('/llms.txt');
-      const n = pages.filter((p) => !p.noindex).length;
-      logger.info(`llms.txt written (${n} page${n === 1 ? '' : 's'}).`);
-    }
+    else await writeLlms(config.llms, { ...config.site, url: config.url }, pages, dir, files, logger);
   }
 
   if (config.linkCheck !== false) {

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { auditPages as audit, type AuditOptions } from '../src/build/audit';
 import { parsePage, type Page } from '../src/build/html';
 import { findBrokenLinks } from '../src/build/links';
-import { buildLlmsTxt } from '../src/build/llms';
+import { buildLlmsFullTxt, buildLlmsTxt } from '../src/build/llms';
 
 const html = (head: string, body = '<h1>Hi</h1>') => `<!doctype html><html lang="en"><head>${head}</head><body>${body}</body></html>`;
 const good = html('<title>About our band in Chicago</title><meta name="description" content="Live wedding and corporate event band based in Chicago, playing across the Midwest since 2012."><link rel="canonical" href="https://x.test/about/">');
@@ -39,6 +39,40 @@ describe('buildLlmsTxt', () => {
 
   test('leaves out the summary line without a description', () => {
     expect(buildLlmsTxt({ name: 'Sway', url: 'https://x.test' }, [], [])).toBe('# Sway\n\n## Pages\n\n');
+  });
+});
+
+describe('parsePage mainText', () => {
+  test('prefers <main> and collapses whitespace', () => {
+    const p = parsePage('/', html('', '<header>Menu</header><main><h1>Hello</h1>\n  <p>Some   <b>bold</b>\ttext.</p><script>x()</script></main><footer>(c)</footer>'));
+    expect(p.mainText).toBe('Hello Some bold text.');
+  });
+
+  test('falls back to <body> without script, style, nav, header and footer', () => {
+    const body = '<nav>Nav</nav><header>Top</header><style>p{}</style><h1>Title</h1><p>Body text</p><script>y()</script><footer>Foot</footer>';
+    expect(parsePage('/', html('<title>T</title>', body)).mainText).toBe('Title Body text');
+  });
+});
+
+describe('buildLlmsFullTxt', () => {
+  const pages: Page[] = [
+    parsePage('/', html('<title>Home</title>', '<main><h1>Welcome</h1><p>We play  live.</p></main>')),
+    parsePage('/faq/', html('', '<h1>FAQ</h1>')),
+    parsePage('/secret/', html('<title>Secret</title><meta name="robots" content="noindex">', '<p>hidden</p>')),
+    parsePage('/drafts/x/', html('<title>Draft</title>', '<p>draft</p>')),
+  ];
+
+  test('writes each indexable, non-excluded page as a heading, URL and plain text', () => {
+    const txt = buildLlmsFullTxt({ name: 'Sway', description: 'Chicago live band.', url: 'https://x.test' }, pages, ['/drafts/']);
+    expect(txt).toBe(
+      '# Sway\n\n> Chicago live band.\n\n' +
+        '## Home\n\nURL: https://x.test/\n\nWelcome We play live.\n\n' +
+        '## /faq/\n\nURL: https://x.test/faq/\n\nFAQ\n',
+    );
+  });
+
+  test('is just the header when there are no pages', () => {
+    expect(buildLlmsFullTxt({ name: 'Sway', url: 'https://x.test' }, [], [])).toBe('# Sway\n');
   });
 });
 

@@ -1,5 +1,5 @@
 import { z } from 'astro/zod';
-import { isIndexable, type Env } from './robots';
+import { isIndexable, type ContentSignal, type Env } from './robots';
 
 const path = z.string().startsWith('/', { message: 'Paths must start with /' });
 
@@ -22,10 +22,17 @@ export const optionsSchema = z.object({
   site: z.preprocess((v) => v ?? {}, siteSchema),
   /** Force indexing on or off. Default: off on host preview builds, on otherwise. */
   indexable: z.boolean().optional(),
-  robots: feature(z.object({ disallow: z.array(path).default([]), sitemap: z.string().default('sitemap-index.xml') })),
+  robots: feature(
+    z.object({
+      disallow: z.array(path).default([]),
+      sitemap: z.string().default('sitemap-index.xml'),
+      contentSignal: z.object({ search: z.boolean(), aiInput: z.boolean(), aiTrain: z.boolean() }).partial().strict().optional(),
+      blockAiTraining: z.boolean().default(false),
+    }),
+  ),
   /** Options passed through to @astrojs/sitemap. */
   sitemap: feature(z.record(z.string(), z.unknown())),
-  llms: feature(z.object({ exclude: z.array(path).default([]) })),
+  llms: feature(z.object({ exclude: z.array(path).default([]), full: z.boolean().default(true) })),
   linkCheck: feature(z.object({ failOnBroken: z.boolean().default(false), ignore: z.array(z.string()).default([]) })),
   audit: feature(
     z.object({
@@ -52,10 +59,15 @@ export interface SeoOptions {
   };
   /** Force indexing on or off. Default: off on Cloudflare Pages, Vercel and Netlify preview builds, on otherwise. */
   indexable?: boolean;
-  robots?: false | { disallow?: string[]; sitemap?: string };
+  /**
+   * `contentSignal` adds a contentsignals.org `Content-Signal` line, e.g. `{ search: true, aiTrain: false }`.
+   * `blockAiTraining` disallows training-only AI crawlers (default `false`); search and answer bots stay allowed.
+   */
+  robots?: false | { disallow?: string[]; sitemap?: string; contentSignal?: ContentSignal; blockAiTraining?: boolean };
   /** Options passed through to @astrojs/sitemap. */
   sitemap?: false | Record<string, unknown>;
-  llms?: false | { exclude?: string[] };
+  /** `full`: also write llms-full.txt with the text of every listed page (default `true`). */
+  llms?: false | { exclude?: string[]; full?: boolean };
   linkCheck?: false | { failOnBroken?: boolean; ignore?: string[] };
   /** `minWords`: warn on pages with fewer visible words (default 150, `false` turns it off). */
   audit?: false | { failOnError?: boolean; minWords?: number | false };

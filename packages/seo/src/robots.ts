@@ -13,17 +13,55 @@ export function isIndexable(env: Env): boolean {
   return true;
 }
 
+/** contentsignals.org preferences: `true` emits `yes`, `false` emits `no`, a missing key emits nothing. */
+export interface ContentSignal {
+  search?: boolean;
+  aiInput?: boolean;
+  aiTrain?: boolean;
+}
+
 export interface RobotsOptions {
   site?: string;
   indexable: boolean;
   disallow?: string[];
   sitemap?: string;
+  contentSignal?: ContentSignal;
+  /** Disallow `/` for crawlers that only collect AI training data. Search and answer bots stay allowed. */
+  blockAiTraining?: boolean;
 }
 
-export function buildRobotsTxt({ site, indexable, disallow = [], sitemap = 'sitemap-index.xml' }: RobotsOptions): string {
+/** Training-only crawlers. Search and answer bots (OAI-SearchBot, PerplexityBot, Claude-SearchBot) are deliberately left out. */
+export const AI_TRAINING_BOTS: readonly string[] = [
+  'GPTBot',
+  'ClaudeBot',
+  'anthropic-ai',
+  'Google-Extended',
+  'CCBot',
+  'Applebot-Extended',
+  'Bytespider',
+  'meta-externalagent',
+];
+
+const SIGNAL_KEYS = [
+  ['search', 'search'],
+  ['aiInput', 'ai-input'],
+  ['aiTrain', 'ai-train'],
+] as const;
+
+function contentSignalLine(signal: ContentSignal = {}): string[] {
+  const parts = SIGNAL_KEYS.flatMap(([key, name]) => {
+    const value = signal[key];
+    return value === undefined ? [] : [`${name}=${value ? 'yes' : 'no'}`];
+  });
+  return parts.length ? [`Content-Signal: ${parts.join(', ')}`] : [];
+}
+
+export function buildRobotsTxt(options: RobotsOptions): string {
+  const { site, indexable, disallow = [], sitemap = 'sitemap-index.xml', contentSignal, blockAiTraining = false } = options;
   if (!indexable) return 'User-agent: *\nDisallow: /\n';
 
-  const rules = ['User-agent: *', 'Allow: /', ...disallow.map((path) => `Disallow: ${path}`)];
+  const rules = ['User-agent: *', ...contentSignalLine(contentSignal), 'Allow: /', ...disallow.map((path) => `Disallow: ${path}`)];
+  const groups = [rules, ...(blockAiTraining ? [[...AI_TRAINING_BOTS.map((bot) => `User-agent: ${bot}`), 'Disallow: /']] : [])];
   const sitemapLine = site ? `\nSitemap: ${new URL(sitemap, site.endsWith('/') ? site : `${site}/`).href}\n` : '';
-  return `${rules.join('\n')}\n${sitemapLine}`;
+  return `${groups.map((g) => g.join('\n')).join('\n\n')}\n${sitemapLine}`;
 }

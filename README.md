@@ -38,7 +38,7 @@ export default defineConfig({
 });
 ```
 
-That gives you `robots.txt`, `sitemap-index.xml`, `llms.txt`, and the link check and audit on every build. Every option is optional: `seo()` alone works and names the site after its hostname.
+That gives you `robots.txt`, `sitemap-index.xml`, `llms.txt`, `llms-full.txt`, and the link check and audit on every build. Every option is optional: `seo()` alone works and names the site after its hostname.
 
 ## Features
 
@@ -90,6 +90,21 @@ seo({ site, robots: { disallow: ['/admin/'] } })
 
 Disallowed paths and pages marked `noindex` are left out of the sitemap automatically. Your own `sitemap.filter` still runs on top.
 
+#### AI crawlers
+
+Tell AI systems how they may use your content with a [Content Signals](https://contentsignals.org) line. Only the keys you give are written, into the `User-agent: *` group:
+
+```js
+seo({ site, robots: { contentSignal: { search: true, aiInput: true, aiTrain: false } } })
+// Content-Signal: search=yes, ai-input=yes, ai-train=no
+```
+
+To keep your content out of AI training sets, set `blockAiTraining: true`. This adds a group that disallows `/` for crawlers that only collect training data:
+
+`GPTBot`, `ClaudeBot`, `anthropic-ai`, `Google-Extended`, `CCBot`, `Applebot-Extended`, `Bytespider`, `meta-externalagent`
+
+Search and answer bots such as `OAI-SearchBot`, `PerplexityBot` and `Claude-SearchBot` are not blocked, so your pages can still be found and cited in AI search. Both options are off by default, and preview builds keep disallowing everything for everyone.
+
 ### Sitemap
 
 Built on the official [`@astrojs/sitemap`](https://docs.astro.build/en/guides/integrations-guide/sitemap/); its options pass through: `seo({ site, sitemap: { changefreq: 'weekly' } })`. Don't add `@astrojs/sitemap` separately.
@@ -97,6 +112,8 @@ Built on the official [`@astrojs/sitemap`](https://docs.astro.build/en/guides/in
 ### llms.txt
 
 Lists every indexable page with its title and description, following [llmstxt.org](https://llmstxt.org). Exclude sections with `llms: { exclude: ['/drafts/'] }`.
+
+It also writes `llms-full.txt`: the same pages, each as a `## Title` heading, its URL and the page's text, so an AI tool can read your whole site in one file. The text comes from `<main>`, or from `<body>` without scripts, styles, navigation, header and footer when there is no `<main>`. Turn it off with `llms: { full: false }`.
 
 ### Broken-link check
 
@@ -159,9 +176,9 @@ The `astrosuite-seo/schema` builders pass these checks when you give them the fi
 | `site.locale` | `'en'` | |
 | `site.titleTemplate` | `'%s \| <name>'` | Must contain `%s` |
 | `indexable` | auto | `false` on host preview builds |
-| `robots` | on | `false` or `{ disallow, sitemap }` |
+| `robots` | on | `false` or `{ disallow, sitemap, contentSignal, blockAiTraining }` |
 | `sitemap` | on | `false` or `@astrojs/sitemap` options |
-| `llms` | on | `false` or `{ exclude }` |
+| `llms` | on, with `llms-full.txt` | `false` or `{ exclude, full }` |
 | `linkCheck` | on, warn only | `false` or `{ failOnBroken, ignore }` |
 | `audit` | on, warn only | `false` or `{ failOnError, minWords }` |
 

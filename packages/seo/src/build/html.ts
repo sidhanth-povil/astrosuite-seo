@@ -15,6 +15,8 @@ export interface Page {
   imageAlts: string[];
   /** Visible words in <body>, leaving out scripts, styles, navigation, header and footer. */
   wordCount: number;
+  /** Plain text of `<main>` (else `<body>` minus scripts, styles, navigation, header and footer), whitespace collapsed. */
+  mainText: string;
   /** Raw text of every `<script type="application/ld+json">` block, in page order. */
   jsonLd: string[];
 }
@@ -50,12 +52,15 @@ function countWords(root: HTMLElement): number {
   return visibleText(root).split(/\s+/).filter(Boolean).length;
 }
 
+const collapse = (value: string) => value.replace(/\s+/g, ' ').trim();
+
 const isJsonLd = (script: HTMLElement) => script.getAttribute('type')?.trim().toLowerCase() === 'application/ld+json';
 
 const text = (value: string | undefined) => value?.trim() || undefined;
 
 export function parsePage(path: string, html: string): Page {
   const root = parse(html, { blockTextElements: RAW_TEXT });
+  const body = root.querySelector('body') ?? root;
   const meta = (name: string) => text(root.querySelector(`meta[name="${name}"]`)?.getAttribute('content'));
   return {
     path,
@@ -68,7 +73,8 @@ export function parsePage(path: string, html: string): Page {
     links: root.querySelectorAll('a[href]').map((a) => a.getAttribute('href') ?? ''),
     imagesWithoutAlt: root.querySelectorAll('img').filter((img) => !img.hasAttribute('alt')).map((img) => img.getAttribute('src') ?? ''),
     imageAlts: root.querySelectorAll('img').flatMap((img) => text(img.getAttribute('alt')) ?? []),
-    wordCount: countWords(root.querySelector('body') ?? root),
+    wordCount: countWords(body),
+    mainText: collapse(visibleText(root.querySelector('main') ?? body)),
     jsonLd: root.querySelectorAll('script').filter(isJsonLd).map((s) => s.rawText),
   };
 }

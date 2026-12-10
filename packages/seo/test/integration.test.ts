@@ -111,6 +111,26 @@ describe('astrosuite-seo integration', () => {
     expect(txt).not.toContain('/admin/');
   }, 60_000);
 
+  test('writes llms-full.txt with page text, and not when llms.full is false', async () => {
+    const read = await buildFixture('llms-full', { indexable: true, llms: { exclude: ['/admin/'] } });
+    const txt = await read('llms-full.txt');
+    expect(txt).toContain('# Fixture\n');
+    expect(txt).toContain('## Head test | Fixture\n\nURL: https://example.com/seo/\n\nHead test');
+    expect(txt).not.toContain('/admin/');
+    expect(txt).not.toContain('URL: https://example.com/hidden/');
+    const off = await buildFixture('llms-full-off', { indexable: true, llms: { full: false } });
+    await expect(off('llms-full.txt')).rejects.toThrow();
+    expect(await off('llms.txt')).toContain('# Fixture');
+  }, 60_000);
+
+  test('writes AI crawler rules into robots.txt', async () => {
+    const read = await buildFixture('robots-ai', { indexable: true, robots: { contentSignal: { search: true, aiTrain: false }, blockAiTraining: true } });
+    const txt = await read('robots.txt');
+    expect(txt).toMatch(/^User-agent: \*\nContent-Signal: search=yes, ai-train=no\nAllow: \/\n\nUser-agent: GPTBot\n/);
+    expect(txt).toContain('User-agent: meta-externalagent\nDisallow: /\n');
+    expect(txt).not.toContain('OAI-SearchBot');
+  }, 60_000);
+
   test('fails the build on broken links when failOnBroken is set', async () => {
     await expect(buildFixture('links', { linkCheck: { failOnBroken: true } })).rejects.toThrow(/1 broken link/);
   }, 60_000);
