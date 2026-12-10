@@ -1,27 +1,84 @@
 # AstroSuite SEO
 
-The build-time SEO checker for [Astro](https://astro.build). After every `astro build` it audits each built page, checks internal links, JSON-LD and the URLs of your old site, and reports the problems straight into your CI, so SEO regressions are caught before they ship. The same integration also writes robots.txt, the sitemap, `llms.txt` and `llms-full.txt`.
+[![npm](https://img.shields.io/npm/v/astrosuite-seo)](https://www.npmjs.com/package/astrosuite-seo)
+[![CI](https://github.com/sidhanth-povil/astrosuite-seo/actions/workflows/ci.yml/badge.svg)](https://github.com/sidhanth-povil/astrosuite-seo/actions/workflows/ci.yml)
+[![license](https://img.shields.io/npm/l/astrosuite-seo)](LICENSE)
+
+**SEO for [Astro](https://astro.build) that checks itself.** One integration sets up robots.txt, a sitemap, structured data and `llms.txt`. After every build it also checks your pages and tells you what's broken before search engines find it.
 
 ```sh
 npx astro add astrosuite-seo
 ```
 
-## Why
+That's the whole setup. Your next `astro build` writes the files and runs the checks.
 
-Most SEO packages for Astro render `<head>` tags. AstroSuite SEO checks what you actually built, on every build and in CI:
+---
 
-- **SEO audit of every built page.** Missing or overlong titles and descriptions, duplicates, `<h1>` problems, missing or file-name `alt` text, thin content, orphan pages and broken canonicals, each with a stable rule id.
-- **Rich-result checks.** Invalid JSON-LD is an error, and Organization, LocalBusiness, Article, BreadcrumbList, FAQPage, Product and Event entities are checked for the properties Google needs.
-- **Broken internal links** are found against the built files.
-- **Migration guard.** Moving to Astro? Every old URL must still have a page or a redirect, read from your Astro config, `_redirects`, `vercel.json` or `netlify.toml`.
-- **Baseline mode.** Adopt the checks on an existing site and fail the build only on **new** problems.
-- **Made for CI.** GitHub annotations on the pull request, a job summary table, and a JSON report for any other CI. Each check can warn or fail the build.
-- **Preview builds are never indexed.** On Cloudflare Pages, Vercel and Netlify preview deploys, robots.txt blocks crawlers and every page gets `noindex`, automatically.
-- **Ready for AI crawlers.** `llms.txt` and `llms-full.txt` are generated from your pages, robots.txt can carry a Content Signals line and block AI-training-only crawlers.
+## Why this exists
 
-Already using [astro-seo](https://github.com/jonasmerlin/astro-seo) for meta tags? Keep it. Turn off nothing; just don't use our `<SEO />` component.
+Most SEO problems aren't missing features. They're small mistakes nobody notices:
 
-## Setup
+- A page ships without a meta description, or with the same title as another page.
+- A link points at a page that was renamed last month.
+- Images go up without `alt` text.
+- A **preview deploy gets indexed by Google** and starts competing with your real site.
+
+None of these break the build, so they go live and stay live until an audit months later. Meanwhile an Astro site usually needs four or five separate packages (sitemap, robots.txt, meta tags, structured data), each configured on its own, and none of them checks the result.
+
+AstroSuite SEO puts the setup behind **one config** and adds the part that's usually missing: **checks on every build**, with an option to fail the build so problems never reach production.
+
+## What a build looks like
+
+This is real output from a small site with three pages, plus a list of the old site's URLs:
+
+```text
+[astrosuite-seo] llms.txt written (3 pages).
+[astrosuite-seo] llms-full.txt written (3 pages, 0.2 KB).
+[WARN] [astrosuite-seo] Broken link on /: /pricing/
+[WARN] [astrosuite-seo] Error on /about/: Missing meta description [description-missing]
+[WARN] [astrosuite-seo] Warning on /about/: 1 image without alt text: /team.jpg [img-alt-missing]
+[WARN] [astrosuite-seo] Warning on /about/: Only 1 word of content (aim for at least 150) [thin-content]
+[WARN] [astrosuite-seo] Warning on /blog/launch/: Description is 12 characters (aim for 50-160) [description-length]
+[WARN] [astrosuite-seo] Warning on /blog/launch/: 2 <h1> elements (use one) [h1-multiple]
+[WARN] [astrosuite-seo] Warning on /blog/launch/: Same title as / [title-duplicate]
+[WARN] [astrosuite-seo] Old URL not covered: /services/ (no page and no redirect)
+[@astrojs/sitemap] `sitemap-index.xml` created at `dist`
+```
+
+(Shortened: the real run also flagged the home page as thin.) Every problem names its page and a rule id you can filter on. Fix them, or set `failOnError: true` and the build refuses to ship them. On an existing site with many issues, [baseline mode](#baseline-mode) fails only on new ones.
+
+## What you get
+
+| | What it does | You configure |
+|---|---|---|
+| **Preview protection** | On Cloudflare Pages, Vercel and Netlify preview deploys, robots.txt blocks all crawlers and every page gets `noindex`. Production is untouched. | Nothing |
+| **SEO audit** | 15 rules: titles, descriptions (including cut-off ones), `<h1>`, `lang`, image `alt` (including file names used as alt), thin pages, orphan pages, canonical targets, duplicates. | Optional `failOnError`, `minWords` |
+| **Structured data checks** | JSON-LD parsed and checked against Google's rich-result requirements. | Nothing |
+| **Broken-link check** | Every internal link checked against the built site. | Optional `failOnBroken` |
+| **Migration guard** | Old URLs from your previous site must keep a page or a redirect (`_redirects`, `vercel.json`, `netlify.toml`, Astro `redirects`). | Old sitemap or URL list |
+| **Baseline mode** | Adopt on a site with existing issues: only new problems fail the build. | `baseline: {}` |
+| **CI report** | GitHub annotations and a job summary on pull requests, or a JSON report for any CI. | Nothing on GitHub |
+| **robots.txt** | Links the sitemap, blocks paths you list, optional AI training opt-out and Content Signals. | Optional |
+| **Sitemap** | `sitemap-index.xml` from the official `@astrojs/sitemap`, without blocked or `noindex` pages. | Nothing |
+| **llms.txt + llms-full.txt** | Your pages for AI assistants ([llmstxt.org](https://llmstxt.org)): a list, and the full text in one file. | Nothing |
+| **`<SEO />` component** | Title, description, canonical, Open Graph and Twitter tags, with site-wide defaults. | Per page |
+| **`<JsonLd />` + schema builders** | Typed builders for Organization, WebSite, LocalBusiness, FAQPage, Article and Breadcrumbs, safely escaped. | Per page |
+
+Works with Astro 5, 6 and 7 on Node.js 22.12 or later.
+
+## Quick start
+
+### 1. Install
+
+```sh
+npx astro add astrosuite-seo
+```
+
+Or install it yourself with `npm i astrosuite-seo` and add it to `astro.config.mjs`.
+
+### 2. Configure (optional)
+
+With no options, the site name comes from your `site` URL. Add your details to get better titles, social cards and `llms.txt`:
 
 ```js
 // astro.config.mjs
@@ -43,9 +100,27 @@ export default defineConfig({
 });
 ```
 
-That gives you `robots.txt`, `sitemap-index.xml`, `llms.txt`, `llms-full.txt`, and the link check and audit on every build. Every option is optional: `seo()` alone works and names the site after its hostname.
+### 3. Build
 
-## Features
+```sh
+npx astro build
+```
+
+You get `robots.txt`, `sitemap-index.xml` and `llms.txt` in `dist/`, plus the audit and link report in your terminal.
+
+### 4. Make it strict (recommended for CI)
+
+```js
+seo({
+  site: { name: 'Example' },
+  linkCheck: { failOnBroken: true },
+  audit: { failOnError: true },
+})
+```
+
+Now a broken link or a page without a title or description fails the build, so it can't be deployed.
+
+## Features in detail
 
 ### Meta tags: `<SEO />`
 
@@ -70,6 +145,8 @@ Renders the title (through `titleTemplate`, default `%s | <name>`), description,
 | `type` | `'website' \| 'article'` | `'website'` |
 | `article` | `{ publishedTime, modifiedTime, authors, tags }` | |
 
+Already using [astro-seo](https://github.com/jonasmerlin/astro-seo) for meta tags? Keep it. Skip `<SEO />`, and the rest of AstroSuite SEO still works.
+
 ### Structured data: `<JsonLd />`
 
 ```astro
@@ -83,7 +160,19 @@ import { faqPage, localBusiness } from 'astrosuite-seo/schema';
 ]} />
 ```
 
-Builders: `organization`, `website`, `localBusiness`, `faqPage`, `article`, `breadcrumbs`. Several entities go into one `@graph`. Output is escaped so page content can never close the script tag.
+Builders: `organization`, `website`, `localBusiness`, `faqPage`, `article`, `breadcrumbs`. Several entities go into one `@graph`. Output is escaped, so page content can never close the `<script>` tag.
+
+### Preview protection
+
+When a build runs as a preview on a known host, the site is marked not indexable:
+
+| Host | Detected by | Indexable when |
+|---|---|---|
+| Cloudflare Pages | `CF_PAGES`, `CF_PAGES_BRANCH`, `CF_PAGES_PRODUCTION_BRANCH` | branch is the production branch |
+| Vercel | `VERCEL_ENV` | `production` |
+| Netlify | `NETLIFY`, `CONTEXT` | `production` |
+
+On a preview, robots.txt becomes `Disallow: /` and `<SEO />` adds `noindex` to every page. Anywhere else, the site is indexable. Override with `indexable: true` or `false`.
 
 ### robots.txt
 
@@ -114,7 +203,13 @@ Search and answer bots such as `OAI-SearchBot`, `PerplexityBot` and `Claude-Sear
 
 ### Sitemap
 
-Built on the official [`@astrojs/sitemap`](https://docs.astro.build/en/guides/integrations-guide/sitemap/); its options pass through: `seo({ site, sitemap: { changefreq: 'weekly' } })`. Don't add `@astrojs/sitemap` separately.
+Built on the official [`@astrojs/sitemap`](https://docs.astro.build/en/guides/integrations-guide/sitemap/). Its options pass through:
+
+```js
+seo({ sitemap: { changefreq: 'weekly' } })
+```
+
+Don't add `@astrojs/sitemap` separately; AstroSuite SEO already includes it.
 
 ### llms.txt
 
@@ -248,6 +343,8 @@ The path is relative to the project root and must stay inside it. The file is wr
 
 ## Options
 
+Every option is optional. Pass `false` to turn a feature off. Invalid options stop the build with a message naming the option.
+
 | Option | Default | |
 |---|---|---|
 | `site.name` | hostname of `site` | Used in titles, Open Graph, llms.txt |
@@ -266,6 +363,10 @@ The path is relative to the project root and must stay inside it. The file is wr
 
 Works with Astro 5, 6 and 7, on Node.js 22.12 or later.
 
+## Roadmap
+
+AstroSuite SEO aims to be the SEO check that runs on every Astro build and pull request. Ideas and bug reports are welcome in [issues](https://github.com/sidhanth-povil/astrosuite-seo/issues).
+
 ## Develop
 
 ```sh
@@ -275,7 +376,7 @@ pnpm --filter astrosuite-seo typecheck
 pnpm dev                                # playground at localhost:4321
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md). Releases are published from GitHub Actions with [npm provenance](https://docs.npmjs.com/generating-provenance-statements) and approved by a maintainer.
 
 ## License
 
