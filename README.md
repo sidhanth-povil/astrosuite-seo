@@ -88,7 +88,7 @@ Allows everything and links the sitemap. On preview builds it disallows everythi
 seo({ site, robots: { disallow: ['/admin/'] } })
 ```
 
-Disallowed paths are also left out of the sitemap.
+Disallowed paths and pages marked `noindex` are left out of the sitemap automatically. Your own `sitemap.filter` still runs on top.
 
 ### Sitemap
 
@@ -108,12 +108,29 @@ seo({ site, linkCheck: { failOnBroken: true, ignore: ['/api/'] } })
 
 ### SEO audit
 
-After the build, each indexable page is checked for:
+After the build, each indexable page is checked. Every finding has a stable rule id, shown in brackets in the build output so you can search for it or filter on it in CI.
 
-- **Errors:** missing `<title>`, missing meta description
-- **Warnings:** title over 60 characters, description outside 50-160 characters, no `<h1>` or several, missing `lang`, images without `alt`, titles or descriptions shared with another page
+| Rule | Level | Flags |
+|---|---|---|
+| `title-missing` | error | no `<title>` |
+| `title-long` | warning | title over 60 characters |
+| `description-missing` | error | no meta description |
+| `description-length` | warning | description outside 50-160 characters |
+| `description-truncated` | warning | description ends in `...`, `…` or `[…]` (a cut-off auto excerpt) |
+| `h1-missing`, `h1-multiple` | warning | no `<h1>`, or more than one |
+| `lang-missing` | warning | no `lang` on `<html>` |
+| `img-alt-missing` | warning | `<img>` without an `alt` attribute |
+| `img-alt-filename` | warning | alt text that is a file or design-tool layer name, like `IMG_1234`, `photo.jpg`, `Screenshot 2024...`, `Frame 12` or `Untitled`. Empty `alt=""` is fine for decorative images. |
+| `thin-content` | warning | fewer than `minWords` visible words (scripts, styles, `nav`, `header` and `footer` don't count) |
+| `orphan-page` | warning | no other page links here (never the home page or 404) |
+| `canonical-target` | warning | the canonical URL points to a page on this site that wasn't built, or is `noindex` |
+| `title-duplicate`, `description-duplicate` | warning | same title or description as another page |
 
-Set `audit: { failOnError: true }` to fail the build on errors.
+```js
+seo({ site, audit: { failOnError: true, minWords: 300 } })
+```
+
+`failOnError: true` fails the build on errors. `minWords` defaults to 150; set it to `false` to skip the thin-content check.
 
 ## Options
 
@@ -128,7 +145,7 @@ Set `audit: { failOnError: true }` to fail the build on errors.
 | `sitemap` | on | `false` or `@astrojs/sitemap` options |
 | `llms` | on | `false` or `{ exclude }` |
 | `linkCheck` | on, warn only | `false` or `{ failOnBroken, ignore }` |
-| `audit` | on, warn only | `false` or `{ failOnError }` |
+| `audit` | on, warn only | `false` or `{ failOnError, minWords }` |
 
 Works with Astro 5 and later.
 

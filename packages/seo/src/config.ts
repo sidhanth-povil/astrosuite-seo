@@ -27,7 +27,12 @@ export const optionsSchema = z.object({
   sitemap: feature(z.record(z.string(), z.unknown())),
   llms: feature(z.object({ exclude: z.array(path).default([]) })),
   linkCheck: feature(z.object({ failOnBroken: z.boolean().default(false), ignore: z.array(z.string()).default([]) })),
-  audit: feature(z.object({ failOnError: z.boolean().default(false) })),
+  audit: feature(
+    z.object({
+      failOnError: z.boolean().default(false),
+      minWords: z.union([z.number().int().positive(), off]).default(150),
+    }),
+  ),
 });
 
 /** Options for the astrosuite-seo integration. Every feature is on by default; pass `false` to turn one off. */
@@ -52,7 +57,8 @@ export interface SeoOptions {
   sitemap?: false | Record<string, unknown>;
   llms?: false | { exclude?: string[] };
   linkCheck?: false | { failOnBroken?: boolean; ignore?: string[] };
-  audit?: false | { failOnError?: boolean };
+  /** `minWords`: warn on pages with fewer visible words (default 150, `false` turns it off). */
+  audit?: false | { failOnError?: boolean; minWords?: number | false };
 }
 type Parsed = z.output<typeof optionsSchema>;
 

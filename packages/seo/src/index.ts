@@ -1,5 +1,6 @@
 import sitemap from '@astrojs/sitemap';
 import type { AstroIntegration } from 'astro';
+import { pageKey, stripBase } from './build/links';
 import { runBuildChecks } from './build/run';
 import { resolveConfig, type ResolvedConfig, type SeoOptions } from './config';
 
@@ -8,6 +9,9 @@ const VIRTUAL_ID = 'astrosuite-seo:config';
 export default function seo(options: SeoOptions = {}): AstroIntegration {
   let config: ResolvedConfig;
   let base = '/';
+  /** Noindex pages found in our astro:build:done, which runs before @astrojs/sitemap's (it is added after us). */
+  let noindex = new Set<string>();
+  const isNoindex = (page: string) => noindex.has(pageKey(stripBase(new URL(page).pathname, base)));
 
   return {
     name: 'astrosuite-seo',
@@ -19,7 +23,12 @@ export default function seo(options: SeoOptions = {}): AstroIntegration {
 
         const integrations: AstroIntegration[] = [];
         if (config.sitemap !== false) {
-          if (config.url) integrations.push(sitemap({ filter: (page) => !isDisallowed(page, config), ...config.sitemap }));
+          if (config.url) {
+            const userFilter = config.sitemap.filter;
+            const keep = (page: string) =>
+              !isDisallowed(page, config) && !isNoindex(page) && (typeof userFilter !== 'function' || Boolean(userFilter(page)));
+            integrations.push(sitemap({ ...config.sitemap, filter: keep }));
+          }
           else logger.warn('Set `site` in astro.config to generate a sitemap.');
         }
 
@@ -41,7 +50,7 @@ export default function seo(options: SeoOptions = {}): AstroIntegration {
         }
       },
       'astro:build:done': async ({ dir, logger }) => {
-        await runBuildChecks(config, dir, base, logger);
+        noindex = new Set((await runBuildChecks(config, dir, base, logger)).map(pageKey));
       },
     },
   };

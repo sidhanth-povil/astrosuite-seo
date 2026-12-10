@@ -32,8 +32,9 @@ function report(logger: AstroIntegrationLogger, lines: string[]) {
   if (lines.length > MAX_LISTED) logger.warn(`...and ${lines.length - MAX_LISTED} more`);
 }
 
-export async function runBuildChecks(config: ResolvedConfig, dir: URL, base: string, logger: AstroIntegrationLogger) {
-  if (config.llms === false && config.linkCheck === false && config.audit === false) return;
+/** Runs the post-build checks and returns the site paths of noindex pages, for the sitemap filter. */
+export async function runBuildChecks(config: ResolvedConfig, dir: URL, base: string, logger: AstroIntegrationLogger): Promise<string[]> {
+  if (config.llms === false && config.linkCheck === false && config.audit === false && config.sitemap === false) return [];
   const { files, pages } = await readSite(dir);
   const failures: string[] = [];
 
@@ -58,12 +59,13 @@ export async function runBuildChecks(config: ResolvedConfig, dir: URL, base: str
   }
 
   if (config.audit !== false) {
-    const issues = auditPages(pages);
-    report(logger, issues.map((i) => `${i.level === 'error' ? 'Error' : 'Warning'} on ${i.page}: ${i.message}`));
+    const issues = auditPages(pages, { minWords: config.audit.minWords, base, site: config.url });
+    report(logger, issues.map((i) => `${i.level === 'error' ? 'Error' : 'Warning'} on ${i.page}: ${i.message} [${i.rule}]`));
     const errors = issues.filter((i) => i.level === 'error').length;
     if (!issues.length) logger.info(`SEO audit passed for ${pages.length} page${pages.length === 1 ? '' : 's'}.`);
     if (errors && config.audit.failOnError) failures.push(`${errors} SEO error(s)`);
   }
 
   if (failures.length) throw new Error(`[astrosuite-seo] Build failed: ${failures.join(', ')}. See the warnings above.`);
+  return pages.filter((p) => p.noindex).map((p) => p.path);
 }

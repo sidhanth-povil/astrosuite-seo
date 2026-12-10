@@ -1,0 +1,64 @@
+import type { Issue, Rule } from './audit';
+import type { Page } from './html';
+import { pageKey, resolveHref, stripBase } from './links';
+
+/** Stand-in origin for resolving relative canonicals when Astro has no `site`. */
+const NO_SITE = 'http://astrosuite.invalid';
+const NEVER_ORPHAN = /^\/$|(?:^|\/)404$/;
+
+const warning = (rule: Rule, page: string, message: string): Issue => ({ level: 'warning', rule, page, message });
+
+/** Indexable pages that no other built page links to. The home page and 404 pages are never flagged. */
+export function orphanPages(pages: Page[], base: string): Issue[] {
+  const linked = new Set(
+    pages.flatMap((p) =>
+      p.links.flatMap((href) => {
+        const path = resolveHref(href, p.path, base);
+        const key = path === undefined ? undefined : pageKey(path);
+        return key === undefined || key === pageKey(p.path) ? [] : [key];
+      }),
+    ),
+  );
+  return pages
+    .filter((p) => !p.noindex && !NEVER_ORPHAN.test(pageKey(p.path)) && !linked.has(pageKey(p.path)))
+    .map((p) => warning('orphan-page', p.path, 'No other page links here'));
+}
+
+function canonicalPath(canonical: string, page: Page, base: string, origin: string): string | undefined {
+  try {
+    const url = new URL(canonical, `${origin}${base.replace(/\/$/, '')}${page.path}`);
+    return url.origin === origin ? stripBase(url.pathname, base) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Same-site canonicals that point at a page that was not built, or at a noindex page. */
+export function canonicalTargets(pages: Page[], base: string, site?: string): Issue[] {
+  const origin = site ? new URL(site).origin : NO_SITE;
+  const byKey = new Map(pages.map((p) => [pageKey(p.path), p]));
+  return pages.flatMap((p) => {
+    if (p.noindex || !p.canonical) return [];
+    const path = canonicalPath(p.canonical, p, base, origin);
+    if (path === undefined) return [];
+    const target = byKey.get(pageKey(path));
+    if (!target) return [warning('canonical-target', p.path, `Canonical points to ${path}, which is not a built page`)];
+    if (target.noindex) return [warning('canonical-target', p.path, `Canonical points to ${path}, which is noindex`)];
+    return [];
+  });
+}
+
+/** Pages that repeat the title or description of an earlier page. */
+export function duplicates(pages: Page[], field: 'title' | 'description', rule: Rule): Issue[] {
+  const firstSeen = new Map<string, string>();
+  return pages.flatMap((p) => {
+    const value = p[field];
+    if (!value) return [];
+    const first = firstSeen.get(value);
+    if (!first) {
+      firstSeen.set(value, p.path);
+      return [];
+    }
+    return [warning(rule, p.path, `Same ${field} as ${first}`)];
+  });
+}

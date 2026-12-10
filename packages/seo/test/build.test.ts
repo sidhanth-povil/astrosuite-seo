@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { auditPages } from '../src/build/audit';
+import { auditPages as audit, type AuditOptions } from '../src/build/audit';
 import { parsePage, type Page } from '../src/build/html';
 import { findBrokenLinks } from '../src/build/links';
 import { buildLlmsTxt } from '../src/build/llms';
@@ -15,7 +15,7 @@ describe('parsePage', () => {
     ));
     expect(p).toMatchObject({
       path: '/about/', title: 'About', description: 'Desc', canonical: 'https://x.test/about/', lang: 'en', noindex: true, h1Count: 1,
-      links: ['/faq/', 'https://other.test/', '#top', 'mailto:a@b.c'], imagesWithoutAlt: ['/b.png'],
+      links: ['/faq/', 'https://other.test/', '#top', 'mailto:a@b.c'], imagesWithoutAlt: ['/b.png'], imageAlts: ['A'], wordCount: 5,
     });
   });
 
@@ -69,17 +69,22 @@ describe('findBrokenLinks', () => {
 });
 
 describe('auditPages', () => {
-  test('a well-formed page has no issues', () => {
-    expect(auditPages([parsePage('/about/', good)])).toEqual([]);
+  const auditPages = (pages: Page[], o: Partial<AuditOptions> = {}) => audit(pages, { minWords: false, base: '/', ...o });
+
+  test('a well-formed, linked page with enough words has no issues', () => {
+    const body = `<h1>Hi</h1><p>${'word '.repeat(150)}</p>`;
+    const about = parsePage('/about/', html('<title>About our band in Chicago</title><meta name="description" content="Live wedding and corporate event band based in Chicago, playing across the Midwest since 2012."><link rel="canonical" href="https://x.test/about/">', body));
+    const home = parsePage('/', html('<title>Home of our band in Chicago</title><meta name="description" content="The home page of a live wedding and corporate event band based in Chicago, Illinois.">', `${body}<a href="/about/">About</a>`));
+    expect(auditPages([home, about], { minWords: 150, site: 'https://x.test' })).toEqual([]);
   });
 
   test('flags missing title, description, h1 and lang as errors or warnings', () => {
     const issues = auditPages([parsePage('/x/', '<html><head></head><body></body></html>')]);
     expect(issues).toEqual(expect.arrayContaining([
-      { level: 'error', page: '/x/', message: 'Missing <title>' },
-      { level: 'error', page: '/x/', message: 'Missing meta description' },
-      { level: 'warning', page: '/x/', message: 'No <h1>' },
-      { level: 'warning', page: '/x/', message: 'Missing lang on <html>' },
+      { level: 'error', rule: 'title-missing', page: '/x/', message: 'Missing <title>' },
+      { level: 'error', rule: 'description-missing', page: '/x/', message: 'Missing meta description' },
+      { level: 'warning', rule: 'h1-missing', page: '/x/', message: 'No <h1>' },
+      { level: 'warning', rule: 'lang-missing', page: '/x/', message: 'Missing lang on <html>' },
     ]));
   });
 
@@ -100,8 +105,8 @@ describe('auditPages', () => {
   test('flags duplicate titles and descriptions across pages', () => {
     const issues = auditPages([parsePage('/a/', good), parsePage('/b/', good)]);
     expect(issues).toEqual(expect.arrayContaining([
-      { level: 'warning', page: '/b/', message: 'Same title as /a/' },
-      { level: 'warning', page: '/b/', message: 'Same description as /a/' },
+      { level: 'warning', rule: 'title-duplicate', page: '/b/', message: 'Same title as /a/' },
+      { level: 'warning', rule: 'description-duplicate', page: '/b/', message: 'Same description as /a/' },
     ]));
   });
 

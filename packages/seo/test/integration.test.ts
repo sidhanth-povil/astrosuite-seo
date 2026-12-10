@@ -1,7 +1,7 @@
 import { readFile, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { build } from 'astro';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import seo, { type SeoOptions } from '../src/index';
 
 type Opts = Omit<SeoOptions, 'site'>;
@@ -34,6 +34,33 @@ describe('astrosuite-seo integration', () => {
     const xml = await read('sitemap-0.xml');
     expect(xml).toContain('<loc>https://example.com/</loc>');
     expect(xml).not.toContain('/admin/');
+  }, 60_000);
+
+  test('leaves noindex pages out of the sitemap, even with a user filter', async () => {
+    const read = await buildFixture('sitemap-noindex', { indexable: true, sitemap: { filter: (page: string) => !page.includes('/broken/') } });
+    const xml = await read('sitemap-0.xml');
+    expect(xml).toContain('<loc>https://example.com/seo/</loc>');
+    expect(xml).not.toContain('/hidden/');
+    expect(xml).not.toContain('/broken/');
+  }, 60_000);
+
+  test('reports the deeper audit rules during a real build', async () => {
+    const lines: string[] = [];
+    const capture = (chunk: unknown) => { lines.push(String(chunk)); return true; };
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(capture);
+    const err = vi.spyOn(process.stderr, 'write').mockImplementation(capture);
+    const log = vi.spyOn(console, 'log').mockImplementation((...a) => { lines.push(a.join(' ')); });
+    const warn = vi.spyOn(console, 'warn').mockImplementation((...a) => { lines.push(a.join(' ')); });
+    try {
+      await build({ root, outDir: outDir('rules'), site: 'https://example.com', logLevel: 'warn', integrations: [seo({ site: { name: 'Fixture' }, indexable: true })] });
+    } finally {
+      [out, err, log, warn].forEach((s) => s.mockRestore());
+    }
+    const output = lines.join('');
+    expect(output).toMatch(/Warning on \/seo\/: .*\[orphan-page\]/);
+    expect(output).toMatch(/Warning on \/canonical\/: .*\/hidden\/.*\[canonical-target\]/);
+    expect(output).toMatch(/\[thin-content\]/);
+    expect(output).not.toMatch(/Warning on \/: .*\[orphan-page\]/);
   }, 60_000);
 
   test('skips the sitemap without a site URL', async () => {

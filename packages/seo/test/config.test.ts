@@ -14,8 +14,14 @@ describe('resolveConfig', () => {
       sitemap: {},
       llms: {},
       linkCheck: { failOnBroken: false },
-      audit: { failOnError: false },
+      audit: { failOnError: false, minWords: 150 },
     });
+  });
+
+  test('audit.minWords accepts a number or false', () => {
+    expect(resolveConfig({ site: { name: 'Example' }, audit: { minWords: 300 } }, astro, {}).audit).toMatchObject({ minWords: 300 });
+    expect(resolveConfig({ site: { name: 'Example' }, audit: { minWords: false } }, astro, {}).audit).toMatchObject({ minWords: false });
+    expect(() => resolveConfig({ site: { name: 'Example' }, audit: { minWords: -1 } }, astro, {})).toThrow(/audit\.minWords/);
   });
 
   test('turns preview builds into noindex', () => {
