@@ -51,6 +51,13 @@ describe('astrosuite-seo integration', () => {
     expect(xml).not.toContain('/hidden/');
   }, 60_000);
 
+  test('leaves noindex pages out of the sitemap when Astro base is set', async () => {
+    await build({ root, outDir: outDir('sitemap-base'), site: 'https://example.com', base: '/blog', logLevel: 'error', integrations: [seo({ site: { name: 'Fixture' }, indexable: true })] });
+    const xml = await readFile(`${outDir('sitemap-base')}sitemap-0.xml`, 'utf8');
+    expect(xml).toContain('<loc>https://example.com/blog/seo/</loc>');
+    expect(xml).not.toContain('/hidden/');
+  }, 60_000);
+
   test('reports the deeper audit rules during a real build', async () => {
     const lines: string[] = [];
     const capture = (chunk: unknown) => { lines.push(String(chunk)); return true; };

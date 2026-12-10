@@ -1,6 +1,6 @@
 import type { Issue, Rule } from './audit';
 import type { Page } from './html';
-import { pageKey, resolveHref, stripBase } from './links';
+import { pageKey, stripBase } from './links';
 
 /** Stand-in origin for resolving relative canonicals when Astro has no `site`. */
 const NO_SITE = 'http://astrosuite.invalid';
@@ -8,12 +8,15 @@ const NEVER_ORPHAN = /^\/$|(?:^|\/)404$/;
 
 const warning = (rule: Rule, page: string, message: string): Issue => ({ level: 'warning', rule, page, message });
 
+const siteOrigin = (site?: string) => (site ? new URL(site).origin : NO_SITE);
+
 /** Indexable pages that no other built page links to. The home page and 404 pages are never flagged. */
-export function orphanPages(pages: Page[], base: string): Issue[] {
+export function orphanPages(pages: Page[], base: string, site?: string): Issue[] {
+  const origin = siteOrigin(site);
   const linked = new Set(
     pages.flatMap((p) =>
       p.links.flatMap((href) => {
-        const path = resolveHref(href, p.path, base);
+        const path = sitePath(href, p, base, origin);
         const key = path === undefined ? undefined : pageKey(path);
         return key === undefined || key === pageKey(p.path) ? [] : [key];
       }),
@@ -24,9 +27,10 @@ export function orphanPages(pages: Page[], base: string): Issue[] {
     .map((p) => warning('orphan-page', p.path, 'No other page links here'));
 }
 
-function canonicalPath(canonical: string, page: Page, base: string, origin: string): string | undefined {
+/** Site path of a relative or same-origin absolute URL found on `page`; undefined for other sites, mailto: and the like. */
+function sitePath(href: string, page: Page, base: string, origin: string): string | undefined {
   try {
-    const url = new URL(canonical, `${origin}${base.replace(/\/$/, '')}${page.path}`);
+    const url = new URL(href, `${origin}${base.replace(/\/$/, '')}${page.path}`);
     return url.origin === origin ? stripBase(url.pathname, base) : undefined;
   } catch {
     return undefined;
@@ -35,11 +39,11 @@ function canonicalPath(canonical: string, page: Page, base: string, origin: stri
 
 /** Same-site canonicals that point at a page that was not built, or at a noindex page. */
 export function canonicalTargets(pages: Page[], base: string, site?: string): Issue[] {
-  const origin = site ? new URL(site).origin : NO_SITE;
+  const origin = siteOrigin(site);
   const byKey = new Map(pages.map((p) => [pageKey(p.path), p]));
   return pages.flatMap((p) => {
     if (p.noindex || !p.canonical) return [];
-    const path = canonicalPath(p.canonical, p, base, origin);
+    const path = sitePath(p.canonical, p, base, origin);
     if (path === undefined) return [];
     const target = byKey.get(pageKey(path));
     if (!target) return [warning('canonical-target', p.path, `Canonical points to ${path}, which is not a built page`)];

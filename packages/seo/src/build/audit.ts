@@ -89,7 +89,7 @@ export function auditPages(pages: Page[], options: AuditOptions): Issue[] {
   const base = options.base ?? '/';
   return [
     ...indexable.flatMap((p) => checkPage(p, options)),
-    ...orphanPages(pages, base),
+    ...orphanPages(pages, base, options.site),
     ...canonicalTargets(pages, base, options.site),
     ...duplicates(indexable, 'title', 'title-duplicate'),
     ...duplicates(indexable, 'description', 'description-duplicate'),

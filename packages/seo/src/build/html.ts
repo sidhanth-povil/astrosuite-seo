@@ -22,10 +22,26 @@ const RAW_TEXT = { script: true, noscript: true, style: true };
 
 const HIDDEN = new Set(['script', 'style', 'noscript', 'template', 'nav', 'header', 'footer', 'head']);
 
+// Elements that break words. Inline elements (a, code, span, ...) join their text without a gap, so "docs</a>," stays one word.
+const BLOCK = new Set([
+  'address', 'article', 'aside', 'blockquote', 'br', 'dd', 'details', 'dialog', 'div', 'dl', 'dt', 'fieldset', 'figcaption',
+  'figure', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'li', 'main', 'ol', 'p', 'pre', 'section', 'summary', 'table',
+  'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'ul',
+]);
+
+// Join inline pieces without a gap ("docs" + "," stays "docs,"), but keep two words apart when markup is all that
+// separates them, e.g. `<a>FAQ</a><a>Blog</a>` after compressHTML removed the whitespace.
+const WORD_END = /[\p{L}\p{N}]$/u;
+const WORD_START = /^[\p{L}\p{N}]/u;
+const joinInline = (left: string, right: string): string =>
+  WORD_END.test(left) && WORD_START.test(right) ? `${left} ${right}` : left + right;
+
 function visibleText(node: Node): string {
   if (node.nodeType === NodeType.TEXT_NODE) return node.text;
-  if (node.nodeType !== NodeType.ELEMENT_NODE || HIDDEN.has((node as HTMLElement).tagName?.toLowerCase())) return '';
-  return node.childNodes.map(visibleText).join(' ');
+  const tag = (node as HTMLElement).tagName?.toLowerCase();
+  if (node.nodeType !== NodeType.ELEMENT_NODE || HIDDEN.has(tag)) return '';
+  const inner = node.childNodes.map(visibleText).reduce(joinInline, '');
+  return BLOCK.has(tag) ? ` ${inner} ` : inner;
 }
 
 function countWords(root: HTMLElement): number {

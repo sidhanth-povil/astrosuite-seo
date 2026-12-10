@@ -37,6 +37,18 @@ describe('thin-content with code blocks', () => {
     const p = parsePage('/', `<html><body><p>one two three</p><pre class="astro-code" style="background-color:#24292e" tabindex="0"><code>${line}\n${line}</code></pre></body></html>`);
     expect(p.wordCount).toBe(7);
   });
+
+  test('does not count punctuation after inline elements or Shiki token spans as words', () => {
+    const p = parsePage(
+      '/',
+      '<html><body><p>Read the <a href="/docs/">docs</a>, the <a href="/faq/">FAQ</a>. Use <code>astro.config.mjs</code>.</p><pre class="astro-code"><code><span class="line"><span>console</span><span>.</span><span>log</span><span>(</span><span>"hi"</span><span>)</span></span></code></pre></body></html>',
+    );
+    expect(p.wordCount).toBe(8); // Read the docs, the FAQ. Use astro.config.mjs. + console.log("hi")
+  });
+
+  test('block elements still separate words when compressHTML removed the whitespace', () => {
+    expect(parsePage('/', '<html><body><h2>One</h2><p>two</p><ul><li>three</li><li>four</li></ul>five<br>six</body></html>').wordCount).toBe(6);
+  });
 });
 
 describe('description-truncated', () => {
@@ -107,6 +119,16 @@ describe('orphan-page', () => {
       page('/b.html'),
     ];
     expect(rules(pages).filter((i) => i.rule === 'orphan-page')).toEqual([]);
+  });
+
+  test('absolute links to the same site count, links to other sites do not', () => {
+    const pages = [
+      page('/', { body: '<a href="https://x.test/blog/about/">About</a><a href="https://other.test/blog/lonely/">x</a>' }),
+      page('/about/', { body: '<a href="https://x.test/blog/">Home</a>' }),
+      page('/lonely/'),
+    ];
+    expect(rulesFor('/about/', pages, { base: '/blog/' })).not.toContain('orphan-page');
+    expect(rulesFor('/lonely/', pages, { base: '/blog/' })).toContain('orphan-page');
   });
 
   test('honours the site base', () => {
