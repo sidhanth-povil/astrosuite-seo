@@ -45,7 +45,7 @@ test('keys leave out messages with counts and use a stable detail id', () => {
   expect(problemKey('img-alt-missing', '/a/')).toBe('img-alt-missing|/a/|');
   expect(problemKey('broken-link', '/a/', '/b/')).toBe('broken-link|/a/|/b/');
   const issues = checkStructuredData(page('/p/', { jsonLd: ['{bad', '{"@type":"Event"}'] }));
-  expect(issues.map((i) => i.detail)).toEqual([expect.stringMatching(/^block [0-9a-f]{8}$/), 'Event is missing name', 'Event is missing startDate', 'Event is missing location']);
+  expect(issues.map((i) => i.detail)).toEqual([undefined, 'Event is missing name', 'Event is missing startDate', 'Event is missing location']);
 });
 
 test('known problems never fail the build; one info line counts them', async () => {
@@ -54,6 +54,9 @@ test('known problems never fail the build; one info line counts them', async () 
   await expect(result).resolves.toBeDefined();
   expect(info).toContain('3 known issues from seo-baseline.json');
   expect(warn).toEqual([]);
+  // Known problems still exist, so the all-clear lines would be false (TG-BL-V1).
+  expect(info).not.toContain('No broken internal links.');
+  expect(info.some((m) => m.startsWith('SEO audit passed'))).toBe(false);
 });
 
 test('new problems are reported and fail; fixed baseline entries are counted', async () => {
@@ -178,6 +181,11 @@ test('a valid JSON-LD block added before a known invalid one keeps it known', as
   expect(await baselineThenRebuild(withLd(bad), withLd(good, bad))).toEqual([]);
 });
 
+test('editing the text of a known invalid JSON-LD block keeps it known (BL-REV-1)', async () => {
+  const bad = (date: string) => LD(`{"@type":"BlogPosting","headline":"Hello","dateModified":"${date}",}`);
+  expect(await baselineThenRebuild(withLd(bad('2026-01-01')), withLd(bad('2026-02-03')))).toEqual([]);
+});
+
 test('a second invalid JSON-LD block, even an identical one, is a new problem', async () => {
   const bad = LD('{"@type": oops}');
   const warn = await baselineThenRebuild(withLd(bad), withLd(bad, bad));
@@ -218,6 +226,14 @@ test('migration problems use the old path as the detail id', async () => {
   const { result, info } = await run(root, { baseline: {}, audit: false, linkCheck: false, migration: { urls: ['/old/', '/older/'], failOnMissing: true } });
   await expect(result).rejects.toThrow(/1 old URL\(s\) not covered/);
   expect(info).toContain('1 known issue from seo-baseline.json');
+});
+
+test('known uncovered old URLs do not claim that all old URLs are covered (TG-BL-V2)', async () => {
+  const root = await setup(JSON.stringify({ version: 1, issues: ['migration-uncovered||/old/'] }));
+  const { result, info } = await run(root, { baseline: {}, audit: false, linkCheck: false, migration: { urls: ['/old/'], failOnMissing: true } });
+  await expect(result).resolves.toBeDefined();
+  expect(info).toContain('1 known issue from seo-baseline.json');
+  expect(info.some((m) => /are covered/.test(m))).toBe(false);
 });
 
 test('the baseline option defaults to off and rejects bad values', () => {
