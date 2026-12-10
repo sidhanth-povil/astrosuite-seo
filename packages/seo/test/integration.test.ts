@@ -32,7 +32,9 @@ async function buildOutput(name: string, fixture = root): Promise<string> {
 
 describe('astrosuite-seo integration', () => {
   afterEach(async () => {
-    await rm(fileURLToPath(new URL('./fixtures/basic/.astro/', import.meta.url)), { recursive: true, force: true });
+    for (const fixture of ['basic', 'generated', 'injected']) {
+      await rm(fileURLToPath(new URL(`./fixtures/${fixture}/.astro/`, import.meta.url)), { recursive: true, force: true });
+    }
   });
 
   test('writes an indexable robots.txt with the sitemap', async () => {
