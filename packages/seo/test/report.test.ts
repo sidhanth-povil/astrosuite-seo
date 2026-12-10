@@ -70,6 +70,11 @@ test('totals count new problems by level and kind, and known ones apart', () => 
   expect(t).toEqual({ errors: 1, warnings: 2, brokenLinks: 1, uncoveredUrls: 1, known: 2 });
 });
 
+test('step summary cells escape backslashes before pipes and neutralise links and images (SEC-9, RPT-1)', () => {
+  const md = stepSummary([problem({ page: '/a\\|b/', message: 'x \\| y ![img](https://evil.test/p.png) [a](https://evil.test)' })]);
+  expect(md).toContain('| warning | title-long | /a\\\\\\|b/ | x \\\\\\| y !\\[img\\](https://evil.test/p.png) \\[a\\](https://evil.test) |');
+});
+
 test('the step summary has the totals and a table of new problems with escaped cells', () => {
   const md = stepSummary([problem({ page: '/a|b/', message: 'Line one\nline <two> | three' }), problem({ known: true })]);
   expect(md).toContain('| Errors | Warnings | Broken links | Uncovered old URLs | Known (baseline) |');

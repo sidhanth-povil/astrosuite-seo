@@ -68,8 +68,11 @@ export function totals(problems: readonly CheckedProblem[]): Totals {
   };
 }
 
-/** A Markdown table cell: no line breaks, no column breaks, no raw HTML from site content. */
-const cell = (s: string) => s.replace(/\r?\n|\r/g, ' ').replace(/</g, '&lt;').replace(/\|/g, '\\|');
+/**
+ * A Markdown table cell: no line breaks, no raw HTML, and `\`, `|`, `[`, `]` escaped in one pass (a backslash in site
+ * content can then never cancel the escape of a pipe), so content cannot break a column or add links and images.
+ */
+const cell = (s: string) => s.replace(/\r?\n|\r/g, ' ').replace(/</g, '&lt;').replace(/[\\|[\]]/g, '\\$&');
 
 /** The Markdown section appended to the GitHub step summary. */
 export function stepSummary(problems: readonly CheckedProblem[]): string {
