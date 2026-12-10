@@ -1,0 +1,12 @@
+---
+import config from 'astrosuite-seo:config';
+import { buildHead, type SeoProps } from '../head';
+
+type Props = SeoProps;
+
+const head = buildHead(Astro.props, config, Astro.url);
+---
+
+<title>{head.title}</title>
+{head.meta.map((tag) => <meta {...tag} />)}
+{head.links.map((link) => <link {...link} />)}

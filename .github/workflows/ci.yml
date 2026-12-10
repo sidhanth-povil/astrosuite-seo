@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+        astro: ['5', '7']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Use Astro ${{ matrix.astro }}
+        if: matrix.astro != '7'
+        run: pnpm --filter astrosuite-seo add -D astro@${{ matrix.astro }}
+      - run: pnpm --filter astrosuite-seo typecheck
+      - run: pnpm test
+      - run: pnpm build

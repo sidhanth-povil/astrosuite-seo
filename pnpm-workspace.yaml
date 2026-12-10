@@ -1,3 +1,8 @@
 packages:
   - packages/*
   - playground
+
+# Build scripts allowed to run on install (Astro's bundler and image library).
+allowBuilds:
+  esbuild: true
+  sharp: true

@@ -1,8 +1,4 @@
-declare module 'virtual:astrosuite-seo/config' {
-  const config: {
-    site?: string;
-    indexable: boolean;
-    robots: false | { disallow?: string[]; sitemap?: string };
-  };
+declare module 'astrosuite-seo:config' {
+  const config: import('./config').ResolvedConfig;
   export default config;
 }

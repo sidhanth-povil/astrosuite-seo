@@ -4,11 +4,13 @@ import { build } from 'astro';
 import { afterEach, describe, expect, test } from 'vitest';
 import seo, { type SeoOptions } from '../src/index';
 
+type Opts = Omit<SeoOptions, 'site'>;
+
 const root = fileURLToPath(new URL('./fixtures/basic/', import.meta.url));
 const outDir = (name: string) => fileURLToPath(new URL(`./fixtures/basic/dist/${name}/`, import.meta.url));
 
-async function buildFixture(name: string, options: SeoOptions) {
-  await build({ root, outDir: outDir(name), site: 'https://example.com', logLevel: 'error', integrations: [seo(options)] });
+async function buildFixture(name: string, options: Opts, site: string | null = 'https://example.com') {
+  await build({ root, outDir: outDir(name), site: site ?? undefined, logLevel: 'error', integrations: [seo({ site: { name: 'Fixture' }, ...options })] });
   return (file: string) => readFile(`${outDir(name)}${file}`, 'utf8');
 }
 
@@ -25,6 +27,64 @@ describe('astrosuite-seo integration', () => {
   test('writes a blocking robots.txt when not indexable', async () => {
     const read = await buildFixture('preview', { indexable: false });
     expect(await read('robots.txt')).toBe('User-agent: *\nDisallow: /\n');
+  }, 60_000);
+
+  test('writes a sitemap that leaves out disallowed paths', async () => {
+    const read = await buildFixture('sitemap', { indexable: true, robots: { disallow: ['/admin/'] } });
+    const xml = await read('sitemap-0.xml');
+    expect(xml).toContain('<loc>https://example.com/</loc>');
+    expect(xml).not.toContain('/admin/');
+  }, 60_000);
+
+  test('skips the sitemap without a site URL', async () => {
+    const read = await buildFixture('nosite', {}, null);
+    await expect(read('sitemap-index.xml')).rejects.toThrow();
+  }, 60_000);
+
+  test('JsonLd renders safe structured data', async () => {
+    const read = await buildFixture('jsonld', {});
+    const html = await read('index.html');
+    const json = html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)?.[1];
+    expect(json).toBeDefined();
+    expect(JSON.parse(json!).mainEntity[0].name).toBe('</script><b>x</b>');
+    expect(html).not.toContain('<b>x</b>');
+  }, 60_000);
+
+  test('writes llms.txt listing indexable pages', async () => {
+    const read = await buildFixture('llms', { indexable: true, llms: { exclude: ['/admin/'] } });
+    const txt = await read('llms.txt');
+    expect(txt).toContain('# Fixture\n');
+    expect(txt).toContain('- [Fixture](https://example.com/)');
+    expect(txt).not.toContain('/admin/');
+  }, 60_000);
+
+  test('fails the build on broken links when failOnBroken is set', async () => {
+    await expect(buildFixture('links', { linkCheck: { failOnBroken: true } })).rejects.toThrow(/1 broken link/);
+  }, 60_000);
+
+  test('fails the build on SEO errors when failOnError is set', async () => {
+    await expect(buildFixture('audit', { linkCheck: false, audit: { failOnError: true } })).rejects.toThrow(/SEO error/);
+  }, 60_000);
+
+  test('only warns by default', async () => {
+    await expect(buildFixture('warn', {})).resolves.toBeTypeOf('function');
+  }, 60_000);
+
+  test('SEO component renders title, description, canonical and social tags', async () => {
+    const read = await buildFixture('head', { indexable: true });
+    const html = await read('seo/index.html');
+    expect(html).toContain('<title>Head test | Fixture</title>');
+    expect(html).toContain('<meta name="description" content="A page that tests the SEO component.">');
+    expect(html).toContain('<link rel="canonical" href="https://example.com/seo/">');
+    expect(html).toContain('<meta property="og:title" content="Head test">');
+    expect(html).not.toContain('noindex');
+  }, 60_000);
+
+  test('links to generated files (llms.txt, sitemap, robots.txt) are not broken', async () => {
+    const gen = fileURLToPath(new URL('./fixtures/generated/', import.meta.url));
+    await expect(
+      build({ root: gen, outDir: `${gen}dist/`, site: 'https://example.com', logLevel: 'error', integrations: [seo({ site: { name: 'G' }, linkCheck: { failOnBroken: true } })] }),
+    ).resolves.toBeUndefined();
   }, 60_000);
 
   test('writes no robots.txt when robots is false', async () => {

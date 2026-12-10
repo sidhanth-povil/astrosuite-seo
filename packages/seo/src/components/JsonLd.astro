@@ -1,0 +1,12 @@
+---
+import { serializeJsonLd, type Thing } from '../schema';
+
+interface Props {
+  /** One schema.org entity, or several (wrapped in a @graph). */
+  schema: Thing | Thing[];
+}
+
+const { schema } = Astro.props;
+---
+
+<script type="application/ld+json" set:html={serializeJsonLd(schema)} />

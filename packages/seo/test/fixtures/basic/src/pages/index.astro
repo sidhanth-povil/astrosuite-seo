@@ -1,1 +1,8 @@
-<html lang="en"><head><title>Fixture</title></head><body><h1>Fixture</h1></body></html>
+---
+import JsonLd from '../../../../../src/components/JsonLd.astro';
+import { faqPage } from '../../../../../src/schema';
+---
+<html lang="en">
+  <head><title>Fixture</title><JsonLd schema={faqPage([{ question: '</script><b>x</b>', answer: 'Yes.' }])} /></head>
+  <body><h1>Fixture</h1></body>
+</html>

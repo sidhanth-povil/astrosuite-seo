@@ -5,20 +5,53 @@
   "type": "module",
   "license": "MIT",
   "author": "Sidhanth Povil",
-  "repository": { "type": "git", "url": "git+https://github.com/sidhanth-povil/astrosuite-seo.git", "directory": "packages/seo" },
-  "keywords": ["astro-integration", "astro-component", "seo", "robots", "sitemap", "schema-org", "llms-txt"],
-  "exports": {
-    ".": "./src/index.ts"
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sidhanth-povil/astrosuite-seo.git",
+    "directory": "packages/seo"
   },
-  "files": ["src"],
+  "keywords": [
+    "astro-integration",
+    "astro-component",
+    "seo",
+    "robots",
+    "sitemap",
+    "schema-org",
+    "llms-txt"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema": "./src/schema.ts",
+    "./JsonLd.astro": "./src/components/JsonLd.astro",
+    "./SEO.astro": "./src/components/SEO.astro"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
-    "test": "vitest run"
+    "test": "vitest run",
+    "typecheck": "tsc",
+    "prepack": "cp ../../README.md ../../LICENSE .",
+    "postpack": "rm README.md LICENSE"
   },
   "peerDependencies": {
     "astro": ">=5.0.0"
   },
   "devDependencies": {
+    "@types/node": "^26.6.11",
     "astro": "^7.4.14",
+    "typescript": "^6.0.3",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@astrojs/sitemap": "^3.7.7",
+    "node-html-parser": "^9.0.16"
+  },
+  "homepage": "https://github.com/sidhanth-povil/astrosuite-seo#readme",
+  "bugs": "https://github.com/sidhanth-povil/astrosuite-seo/issues",
+  "engines": {
+    "node": ">=20.12"
   }
 }
