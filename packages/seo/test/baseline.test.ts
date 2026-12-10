@@ -22,9 +22,9 @@ const page = (path: string, extra: Partial<Page> = {}): Page =>
 /** A site with one page: no description (error), a broken link to /missing/, one image without alt (count in message). */
 const HTML = '<html lang="en"><head><title>Home</title></head><body><h1>Hi</h1><img src="a.png"><a href="/missing/">x</a></body></html>';
 
-async function setup(baseline?: string) {
+async function setup(baseline?: string, html = HTML) {
   dir = await mkdtemp(join(tmpdir(), 'astrosuite-seo-baseline-'));
-  await writeFile(join(dir, 'index.html'), HTML);
+  await writeFile(join(dir, 'index.html'), html);
   if (baseline !== undefined) await writeFile(join(dir, 'seo-baseline.json'), baseline);
   return dir;
 }
@@ -39,7 +39,7 @@ async function run(root: string, options: SeoOptions, env: Record<string, string
 }
 
 const strict: SeoOptions = { baseline: {}, audit: { failOnError: true, minWords: false }, linkCheck: { failOnBroken: true } };
-const ALL = ['broken-link|/|/missing/', 'description-missing|/|', 'img-alt-missing|/|'];
+const ALL = ['broken-link|/|/missing/', 'description-missing|/|', 'img-alt-missing|/|a.png'];
 
 test('keys leave out messages with counts and use a stable detail id', () => {
   expect(problemKey('img-alt-missing', '/a/')).toBe('img-alt-missing|/a/|');
@@ -57,9 +57,12 @@ test('known problems never fail the build; one info line counts them', async () 
 });
 
 test('new problems are reported and fail; fixed baseline entries are counted', async () => {
-  const root = await setup(JSON.stringify({ version: 1, issues: ['img-alt-missing|/|', 'title-missing|/gone/|'] }));
+  const original = JSON.stringify({ version: 1, issues: ['img-alt-missing|/|a.png', 'title-missing|/gone/|'] });
+  const root = await setup(original);
   const { result, info, warn } = await run(root, strict);
   await expect(result).rejects.toThrow(/Build failed: 1 broken link\(s\), 1 SEO error\(s\)/);
+  // A normal build never writes the baseline, or new problems would be accepted silently.
+  expect(await readFile(join(root, 'seo-baseline.json'), 'utf8')).toBe(original);
   expect(warn).toContain('Broken link on /: /missing/');
   expect(warn.some((m) => m.includes('[img-alt-missing]'))).toBe(false);
   expect(info).toContain('1 known issue from seo-baseline.json');
@@ -101,6 +104,56 @@ test('a corrupted baseline file is a clear error', async () => {
   }
 });
 
+/** Writes the baseline from `before`, then checks `after` against it. */
+async function baselineThenRebuild(before: string, after: string) {
+  const root = await setup(undefined, before);
+  await (await run(root, strict, { SEO_BASELINE: 'update' })).result;
+  await writeFile(join(root, 'index.html'), after);
+  const { result, warn } = await run(root, strict);
+  await result.catch(() => undefined);
+  return warn;
+}
+
+test('a new image without alt on a page with a known one is a new problem', async () => {
+  const warn = await baselineThenRebuild(HTML, HTML.replace('<img src="a.png">', '<img src="a.png"><img src="new-hero.png">'));
+  expect(warn).toContainEqual(expect.stringContaining('new-hero.png'));
+});
+
+test('a new filename alt on a page with a known one is a new problem', async () => {
+  const img = (alt: string) => `<img src="a.png" alt="${alt}">`;
+  const warn = await baselineThenRebuild(HTML.replace('<img src="a.png">', img('IMG_1')), HTML.replace('<img src="a.png">', img('IMG_1') + img('IMG_2')));
+  expect(warn).toContainEqual(expect.stringContaining('[img-alt-filename]'));
+});
+
+test('a canonical that moves to another missing page is a new problem', async () => {
+  const canonical = (to: string) => HTML.replace('<title>', `<link rel="canonical" href="${to}"><title>`);
+  const warn = await baselineThenRebuild(canonical('/gone/'), canonical('/other-gone/'));
+  expect(warn).toContainEqual(expect.stringContaining('[canonical-target]'));
+});
+
+test('unchanged pages produce no new problems after an update', async () => {
+  const warn = await baselineThenRebuild(HTML, HTML);
+  expect(warn).toEqual([]);
+});
+
+test('structured-data problems are keyed by their detail end to end', async () => {
+  const html = '<html lang="en"><head><title>Home</title><script type="application/ld+json">{"@type":"Event","location":"x"}</script></head><body><h1>Hi</h1></body></html>';
+  const root = await setup(JSON.stringify({ version: 1, issues: ['description-missing|/|', 'structured-data-missing|/|Event is missing name'] }), html);
+  const { result, warn } = await run(root, strict);
+  await expect(result).resolves.toBeDefined();
+  expect(warn).toContainEqual(expect.stringContaining('Event is missing startDate'));
+  expect(warn.some((m) => m.includes('Event is missing name'))).toBe(false);
+});
+
+test('update mode sorts problems that are found out of order', async () => {
+  const root = await setup();
+  const migration = { urls: ['/z/', '/a/'], failOnMissing: true };
+  const { result } = await run(root, { baseline: {}, audit: false, linkCheck: false, migration }, { SEO_BASELINE: 'update' });
+  await expect(result).resolves.toBeDefined();
+  const { issues } = JSON.parse(await readFile(join(root, 'seo-baseline.json'), 'utf8'));
+  expect(issues).toEqual(['migration-uncovered||/a/', 'migration-uncovered||/z/']);
+});
+
 test('migration problems use the old path as the detail id', async () => {
   const root = await setup(JSON.stringify({ version: 1, issues: ['migration-uncovered||/old/'] }));
   const { result, info } = await run(root, { baseline: {}, audit: false, linkCheck: false, migration: { urls: ['/old/', '/older/'], failOnMissing: true } });
@@ -112,4 +165,9 @@ test('the baseline option defaults to off and rejects bad values', () => {
   expect(resolveConfig({ site: { name: 'S' } }, {}, {}).baseline).toBe(false);
   expect(resolveConfig({ site: { name: 'S' }, baseline: {} }, {}, {}).baseline).toEqual({ path: 'seo-baseline.json', update: false });
   expect(() => resolveConfig({ site: { name: 'S' }, baseline: { path: '' } }, {}, {})).toThrow(/baseline/);
+  // Update mode turns failures off, so only the exact value may enable it.
+  for (const value of ['1', 'true', 'compare', 'UPDATE', ' update']) {
+    expect(resolveConfig({ site: { name: 'S' }, baseline: {} }, {}, { SEO_BASELINE: value }).baseline).toEqual({ path: 'seo-baseline.json', update: false });
+  }
+  expect(resolveConfig({ site: { name: 'S' }, baseline: {} }, {}, { SEO_BASELINE: 'update' }).baseline).toEqual({ path: 'seo-baseline.json', update: true });
 });

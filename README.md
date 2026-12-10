@@ -213,7 +213,7 @@ This writes every current problem (audit issues including structured data, broke
 
 On later builds, problems listed in the baseline are summarised in one line (`12 known issues from seo-baseline.json`) and never fail the build. New problems are reported as usual, and `failOnError`, `failOnBroken` and `failOnMissing` apply to them only. When baseline problems are gone you get `3 baseline issues fixed; update the baseline to lock them in`: run the update command again so they cannot come back unnoticed.
 
-The baseline file is only written with `SEO_BASELINE=update`. If it is missing you get a warning with that command; if it is not a valid baseline file the build stops with an error saying so. Each problem is stored as `<rule>|<page>|<detail>` (for example `broken-link|/blog/|/old-post/` or `title-long|/about/|`), so changing a count in a message, like a title's length, does not make it a new problem.
+The baseline file is only written with `SEO_BASELINE=update`. If it is missing you get a warning with that command; if it is not a valid baseline file the build stops with an error saying so. Each problem is stored as `<rule>|<page>|<detail>` (for example `broken-link|/blog/|/old-post/` or `title-long|/about/|`), so changing a count in a message, like a title's length, does not make it a new problem. Image alt problems keep the image list as the detail (`img-alt-missing|/|hero.png, logo.png`) and a broken canonical keeps its target, so a new image without alt text, or a canonical pointing somewhere else, on a page that already has a known problem is still new. Count-only rules such as `h1-multiple` stay one entry per page.
 
 ## Options
 

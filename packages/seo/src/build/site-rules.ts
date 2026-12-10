@@ -5,7 +5,8 @@ import { isStatusCodePage, pageKey, stripBase } from './links';
 /** Stand-in origin for resolving relative canonicals when Astro has no `site`. */
 const NO_SITE = 'http://astrosuite.invalid';
 
-const warning = (rule: Rule, page: string, message: string): Issue => ({ level: 'warning', rule, page, message });
+const warning = (rule: Rule, page: string, message: string, detail?: string): Issue =>
+  ({ level: 'warning', rule, page, message, ...(detail === undefined ? {} : { detail }) });
 
 const siteOrigin = (site?: string) => (site ? new URL(site).origin : NO_SITE);
 
@@ -45,8 +46,8 @@ export function canonicalTargets(pages: Page[], base: string, site?: string): Is
     const path = sitePath(p.canonical, p, base, origin);
     if (path === undefined) return [];
     const target = byKey.get(pageKey(path));
-    if (!target) return [warning('canonical-target', p.path, `Canonical points to ${path}, which is not a built page`)];
-    if (target.noindex) return [warning('canonical-target', p.path, `Canonical points to ${path}, which is noindex`)];
+    if (!target) return [warning('canonical-target', p.path, `Canonical points to ${path}, which is not a built page`, path)];
+    if (target.noindex) return [warning('canonical-target', p.path, `Canonical points to ${path}, which is noindex`, path)];
     return [];
   });
 }
