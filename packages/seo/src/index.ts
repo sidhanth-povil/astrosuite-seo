@@ -1,6 +1,6 @@
 import sitemap from '@astrojs/sitemap';
 import { fileURLToPath } from 'node:url';
-import type { AstroIntegration } from 'astro';
+import type { AstroIntegration, AstroIntegrationLogger } from 'astro';
 import { pageKey, stripBase } from './build/links';
 import type { MigrationProject } from './build/migration';
 import { runBuildChecks } from './build/run';
@@ -23,28 +23,9 @@ export default function seo(options: SeoOptions = {}): AstroIntegration {
         config = resolveConfig(options, { site: astroConfig.site, base: astroConfig.base }, process.env);
         if (!config.indexable) logger.info('Preview build detected: pages are marked noindex.');
 
-        const integrations: AstroIntegration[] = [];
-        if (config.sitemap !== false) {
-          if (config.url) {
-            const userFilter = config.sitemap.filter;
-            const keep = (page: string) =>
-              !isDisallowed(page, config) && !isNoindex(page) && (typeof userFilter !== 'function' || Boolean(userFilter(page)));
-            integrations.push(sitemap({ ...config.sitemap, filter: keep }));
-          }
-          else logger.warn('Set `site` in astro.config to generate a sitemap.');
-        }
-
         updateConfig({
-          integrations,
-          vite: {
-            plugins: [
-              {
-                name: 'astrosuite-seo:config',
-                resolveId: (id: string) => (id === VIRTUAL_ID ? `\0${VIRTUAL_ID}` : undefined),
-                load: (id: string) => (id === `\0${VIRTUAL_ID}` ? `export default ${JSON.stringify(config)};` : undefined),
-              },
-            ],
-          },
+          integrations: sitemapIntegration(config, isNoindex, logger),
+          vite: { plugins: [configPlugin(config)] },
         });
 
         if (config.robots !== false) {
@@ -65,6 +46,25 @@ export default function seo(options: SeoOptions = {}): AstroIntegration {
     },
   };
 }
+
+/** @astrojs/sitemap, filtered to leave out disallowed and noindex pages on top of the user's own filter. */
+function sitemapIntegration(config: ResolvedConfig, isNoindex: (page: string) => boolean, logger: AstroIntegrationLogger): AstroIntegration[] {
+  if (config.sitemap === false) return [];
+  if (!config.url) {
+    logger.warn('Set `site` in astro.config to generate a sitemap.');
+    return [];
+  }
+  const userFilter = config.sitemap.filter;
+  const keep = (page: string) => !isDisallowed(page, config) && !isNoindex(page) && (typeof userFilter !== 'function' || Boolean(userFilter(page)));
+  return [sitemap({ ...config.sitemap, filter: keep })];
+}
+
+/** Serves the resolved config to the robots.txt route and the components as `astrosuite-seo:config`. */
+const configPlugin = (config: ResolvedConfig) => ({
+  name: 'astrosuite-seo:config',
+  resolveId: (id: string) => (id === VIRTUAL_ID ? `\0${VIRTUAL_ID}` : undefined),
+  load: (id: string) => (id === `\0${VIRTUAL_ID}` ? `export default ${JSON.stringify(config)};` : undefined),
+});
 
 function isDisallowed(page: string, config: ResolvedConfig): boolean {
   if (config.robots === false) return false;
