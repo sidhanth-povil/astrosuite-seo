@@ -113,7 +113,7 @@ Built on the official [`@astrojs/sitemap`](https://docs.astro.build/en/guides/in
 
 ### llms.txt
 
-Lists every indexable page with its title and description, following [llmstxt.org](https://llmstxt.org). Exclude sections with `llms: { exclude: ['/drafts/'] }`. Unlike `robots.disallow`, `exclude` paths are plain prefixes relative to your Astro `base`: with `base: '/blog'`, `exclude: ['/drafts/']` leaves out `/blog/drafts/...`.
+Lists every indexable page with its title and description (error pages such as `404` and `500` are left out, as in the sitemap), following [llmstxt.org](https://llmstxt.org). Exclude sections with `llms: { exclude: ['/drafts/'] }`. Unlike `robots.disallow`, `exclude` paths are plain prefixes relative to your Astro `base`: with `base: '/blog'`, `exclude: ['/drafts/']` leaves out `/blog/drafts/...`.
 
 It also writes `llms-full.txt`: the same pages, each as a `## Title` heading, its URL and the page's text, so an AI tool can read your whole site in one file. The text comes from `<main>` (everything in it except scripts and styles), or from `<body>` without scripts, styles, navigation, header and footer when there is no `<main>`. Turn it off with `llms: { full: false }`.
 
@@ -141,7 +141,7 @@ After the build, each indexable page is checked. Every finding has a stable rule
 | `img-alt-missing` | warning | `<img>` without an `alt` attribute |
 | `img-alt-filename` | warning | alt text that is a file or design-tool layer name, like `IMG_1234`, `photo.jpg`, `Screenshot 2024...`, `Frame 12` or `Untitled`. Empty `alt=""` is fine for decorative images. |
 | `thin-content` | warning | fewer than `minWords` visible words (scripts, styles, `nav`, `header` and `footer` don't count) |
-| `orphan-page` | warning | no other page links here (never the home page or 404) |
+| `orphan-page` | warning | no other page links here (never the home page, 404 or 500) |
 | `canonical-target` | warning | the canonical URL points to a page on this site that wasn't built, or is `noindex` |
 | `title-duplicate`, `description-duplicate` | warning | same title or description as another page |
 | `structured-data-invalid` | error | a `<script type="application/ld+json">` block that is not valid JSON |

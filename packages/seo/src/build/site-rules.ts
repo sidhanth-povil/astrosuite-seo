@@ -1,16 +1,15 @@
 import type { Issue, Rule } from './audit';
 import type { Page } from './html';
-import { pageKey, stripBase } from './links';
+import { isStatusCodePage, pageKey, stripBase } from './links';
 
 /** Stand-in origin for resolving relative canonicals when Astro has no `site`. */
 const NO_SITE = 'http://astrosuite.invalid';
-const NEVER_ORPHAN = /^\/$|(?:^|\/)404$/;
 
 const warning = (rule: Rule, page: string, message: string): Issue => ({ level: 'warning', rule, page, message });
 
 const siteOrigin = (site?: string) => (site ? new URL(site).origin : NO_SITE);
 
-/** Indexable pages that no other built page links to. The home page and 404 pages are never flagged. */
+/** Indexable pages that no other built page links to. The home page and error pages (404, 500) are never flagged. */
 export function orphanPages(pages: Page[], base: string, site?: string): Issue[] {
   const origin = siteOrigin(site);
   const linked = new Set(
@@ -23,7 +22,7 @@ export function orphanPages(pages: Page[], base: string, site?: string): Issue[]
     ),
   );
   return pages
-    .filter((p) => !p.noindex && !NEVER_ORPHAN.test(pageKey(p.path)) && !linked.has(pageKey(p.path)))
+    .filter((p) => !p.noindex && pageKey(p.path) !== '/' && !isStatusCodePage(p.path) && !linked.has(pageKey(p.path)))
     .map((p) => warning('orphan-page', p.path, 'No other page links here'));
 }
 

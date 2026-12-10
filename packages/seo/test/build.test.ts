@@ -121,6 +121,17 @@ describe('buildLlmsFullTxt', () => {
     expect(buildLlmsTxt(site, ps, ['/drafts/'])).not.toContain('Draft');
   });
 
+  test('leaves out 404 and 500 error pages, like @astrojs/sitemap (AIR-404)', () => {
+    const site = { name: 'S', url: 'https://x.test' };
+    const ps = ['/404.html', '/500.html', '/fr/404/', '/500/', '/faq/'].map((path) =>
+      parsePage(path, html(`<title>T ${path}</title>`, '<main>Page not found</main>')),
+    );
+    const txt = buildLlmsTxt(site, ps, []);
+    expect(txt).toContain('https://x.test/faq/');
+    expect(txt).not.toMatch(/404|500/);
+    expect(buildLlmsFullTxt(site, ps.slice(0, 4), [])).not.toContain('Page not found');
+  });
+
   test('is just the header when there are no pages', () => {
     expect(buildLlmsFullTxt({ name: 'Sway', url: 'https://x.test' }, [], [])).toBe('# Sway\n');
   });

@@ -1,4 +1,5 @@
 import { isDisallowedPath } from '../robots';
+import { isStatusCodePage } from './links';
 import type { Page } from './html';
 
 export interface LlmsSite {
@@ -19,7 +20,7 @@ const pageUrl = (site: LlmsSite, p: Page): string => new URL(rootPath(site, p), 
  */
 export function llmsPages(site: LlmsSite, pages: Page[], exclude: string[], disallow: string[] = []): Page[] {
   return pages.filter(
-    (p) => !p.noindex && !exclude.some((prefix) => p.path.startsWith(prefix)) && !isDisallowedPath(new URL(pageUrl(site, p)).pathname, disallow),
+    (p) => !p.noindex && !isStatusCodePage(p.path) && !exclude.some((prefix) => p.path.startsWith(prefix)) && !isDisallowedPath(new URL(pageUrl(site, p)).pathname, disallow),
   );
 }
 

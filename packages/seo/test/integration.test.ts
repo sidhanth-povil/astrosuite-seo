@@ -52,6 +52,14 @@ describe('astrosuite-seo integration', () => {
     expect(xml).not.toContain('/admin/');
   }, 60_000);
 
+  test('sitemap matches robots.disallow like crawlers do: * wildcards and $ anchors (TG-VAL-1)', async () => {
+    const read = await buildFixture('sitemap-wildcard', { indexable: true, robots: { disallow: ['/adm*/', '/*canonical/$'] } });
+    const xml = await read('sitemap-0.xml');
+    expect(xml).toContain('<loc>https://example.com/seo/</loc>');
+    expect(xml).not.toContain('/admin/');
+    expect(xml).not.toContain('/canonical/');
+  }, 60_000);
+
   test('leaves noindex pages out of the sitemap, even with a user filter', async () => {
     const read = await buildFixture('sitemap-noindex', { indexable: true, sitemap: { filter: (page: string) => !page.includes('/broken/') } });
     const xml = await read('sitemap-0.xml');
@@ -170,6 +178,16 @@ describe('astrosuite-seo integration', () => {
     await expect(
       build({ root: gen, outDir: `${gen}dist/`, site: 'https://example.com', logLevel: 'error', integrations: [seo({ site: { name: 'G' }, linkCheck: { failOnBroken: true } })] }),
     ).resolves.toBeUndefined();
+  }, 60_000);
+
+  test('llms files leave out the 404 page, like the sitemap (AIR-404)', async () => {
+    const gen = fileURLToPath(new URL('./fixtures/generated/', import.meta.url));
+    await build({ root: gen, outDir: `${gen}dist/`, site: 'https://example.com', logLevel: 'error', integrations: [seo({ site: { name: 'G' }, indexable: true })] });
+    const read = (file: string) => readFile(`${gen}dist/${file}`, 'utf8');
+    expect(await read('sitemap-0.xml')).not.toContain('404');
+    expect(await read('llms.txt')).not.toContain('404');
+    expect(await read('llms-full.txt')).not.toContain('Page not found');
+    expect(await read('llms.txt')).toContain('(https://example.com/)');
   }, 60_000);
 
   test('writes no robots.txt when robots is false', async () => {

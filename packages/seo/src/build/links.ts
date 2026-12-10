@@ -31,6 +31,11 @@ export function pageKey(path: string): string {
   return path.replace(/(?:\/index)?\.html$/, '').replace(/\/$/, '') || '/';
 }
 
+/** Error pages (404, 500, also locale-prefixed) that @astrojs/sitemap leaves out; they are not indexable content. */
+export function isStatusCodePage(path: string): boolean {
+  return /(?:^|\/)(?:404|500)$/.test(pageKey(path));
+}
+
 /**
  * Internal links that point at no built file.
  * `files` holds every built path: `/faq/` for faq/index.html, `/logo.png` for assets.
