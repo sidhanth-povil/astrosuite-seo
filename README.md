@@ -288,7 +288,7 @@ For pages, only the path of each URL matters, and a trailing slash doesn't. An o
 - a redirect matches it, from any of:
   - `redirects` in `astro.config` (`[param]` and `[...rest]` segments work; relative to `base`),
   - `public/_redirects` (Netlify and Cloudflare Pages: `*` splats and `:placeholder` segments; `4xx` rules don't count),
-  - `vercel.json` `redirects[].source` (`:param`, `:param*`, `:param+`, `:param?`, `:param(regex)` and `(regex)` groups, nested ones like `/((?!api/).*)` included; a source that can't be read is skipped with a warning),
+  - `vercel.json` `redirects[].source` (`:param`, `:param*`, `:param+`, `:param?`, `:param(regex)` and `(regex)` groups, nested ones like `/((?!api/).*)` included; a source that can't be read, or that is too complex to match safely (a repeated group that itself repeats, like `(a+)+`, or more than two `.*`-style wildcards), is skipped with a warning),
   - `netlify.toml` `[[redirects]]` `from = "..."`.
 
 A redirect for one host (an absolute `from` like `https://old.example.com/blog/*`, or a `vercel.json` `has` host condition) only covers old URLs listed with that host. A whole-domain move such as `https://www.example.com/* https://example.com/:splat` covers nothing by itself, because each path still needs a page on the new site. Redirect sources can be written percent-encoded (`/caf%C3%A9`) or not (`/café`).

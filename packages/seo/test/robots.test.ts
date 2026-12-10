@@ -91,6 +91,28 @@ describe('isDisallowedPath', () => {
     expect(isDisallowedPath('/axb/', ['/a.b/'])).toBe(false);
   });
 
+  test('matches many-wildcard rules in linear time, with no regex backtracking (SEC-7)', () => {
+    const start = performance.now();
+    expect(isDisallowedPath(`/${'a'.repeat(5000)}`, ['/a*a*a*a*a*a*a*b', '/a*a*a*b$'])).toBe(false);
+    expect(performance.now() - start).toBeLessThan(200);
+  });
+
+  test('wildcard matching agrees with the crawler regex reading of * and $ (SEC-7)', () => {
+    const reference = (path: string, rule: string) => {
+      const anchored = rule.endsWith('$');
+      const body = (anchored ? rule.slice(0, -1) : rule).split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*');
+      return new RegExp(`^${body}${anchored ? '$' : ''}`).test(path);
+    };
+    let seed = 7;
+    const pick = (chars: string, max: number) =>
+      Array.from({ length: (seed = (seed * 48271) % 2147483647) % max }, () => chars[(seed = (seed * 48271) % 2147483647) % chars.length]).join('');
+    for (let n = 0; n < 3000; n++) {
+      const rule = `/${pick('ab*$', 6)}${n % 2 ? '$' : ''}`;
+      const path = `/${pick('ab$', 7)}`;
+      expect(isDisallowedPath(path, [rule]), `${rule} on ${path}`).toBe(reference(path, rule));
+    }
+  });
+
   test('matches non-ASCII rules in encoded or plain form against the encoded path (AIR-R1)', () => {
     expect(isDisallowedPath('/caf%C3%A9/x/', ['/caf%C3%A9/'])).toBe(true);
     expect(isDisallowedPath('/caf%C3%A9/x/', ['/caf%c3%a9/'])).toBe(true);

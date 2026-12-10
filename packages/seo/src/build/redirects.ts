@@ -6,7 +6,54 @@
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** More `.*`-like wildcards than this make matching polynomial in the path length: a long old URL could hang the build. */
+const MAX_WILDCARDS = 2;
+const TOO_COMPLEX = 'is too complex to match safely (nested or too many wildcards)';
+
+interface Group {
+  /** Holds a quantifier or an alternation, so repeating the whole group can backtrack exponentially. */
+  isAmbiguous: boolean;
+}
+
+/**
+ * True when a regex source could backtrack catastrophically: a repeated group that holds a quantifier or `|`
+ * (`(a+)+`, `(a|aa)*`), or more than MAX_WILDCARDS repeated `.` or groups (`.*a.*a.*a`). Character classes such as
+ * `[^/]+` stop at a slash, so they do not count.
+ */
+function isTooComplex(regex: string): boolean {
+  const stack: Group[] = [{ isAmbiguous: false }];
+  let wildcards = 0;
+  for (let i = 0; i < regex.length; i++) {
+    const c = regex[i];
+    const repeated = /[*+{]/.test(regex[i + 1] ?? '');
+    if (c === '\\') i++;
+    else if (c === '[') i = classEnd(regex, i);
+    else if (c === '(') stack.push({ isAmbiguous: false });
+    else if (c === '|') stack[stack.length - 1]!.isAmbiguous = true;
+    else if (c === '*' || c === '+' || c === '{') stack[stack.length - 1]!.isAmbiguous = true;
+    else if (c === ')' && stack.length > 1) {
+      const group = stack.pop()!;
+      if (repeated && group.isAmbiguous) return true;
+      if (group.isAmbiguous || repeated) stack[stack.length - 1]!.isAmbiguous = true;
+    }
+    if ((c === '.' || c === ')') && repeated && ++wildcards > MAX_WILDCARDS) return true;
+  }
+  return false;
+}
+
+/** The index of the `]` closing the character class that opens at `open`. */
+function classEnd(regex: string, open: number): number {
+  for (let i = open + 1; i < regex.length; i++) {
+    if (regex[i] === '\\') i++;
+    else if (regex[i] === ']' && i > open + 1) return i;
+  }
+  return regex.length;
+}
+
 function compile(source: string, regex: string, file: string): RegExp {
+  if (isTooComplex(regex)) {
+    throw new Error(`[astrosuite-seo] The redirect source "${source}" in ${file} ${TOO_COMPLEX}.`);
+  }
   try {
     return new RegExp(`^${regex}$`);
   } catch {
@@ -115,8 +162,9 @@ function vercelPattern(source: string, host: string | undefined): RegExp {
 function tryVercelPattern(source: string, host: string | undefined, warn: (message: string) => void): RegExp[] {
   try {
     return [vercelPattern(source, host)];
-  } catch {
-    warn(`[astrosuite-seo] Skipped vercel.json redirect source "${source}": it could not be read, so it covers no old URL.`);
+  } catch (error) {
+    const reason = String(error).includes(TOO_COMPLEX) ? `it ${TOO_COMPLEX}` : 'it could not be read';
+    warn(`[astrosuite-seo] Skipped vercel.json redirect source "${source}": ${reason}, so it covers no old URL.`);
     return [];
   }
 }

@@ -17,14 +17,25 @@ export function isIndexable(env: Env): boolean {
 const encodeRule = (rule: string): string =>
   rule.replace(/%[0-9a-f]{2}/gi, (e) => e.toUpperCase()).replace(/[^\x21-\x7E]/gu, (c) => encodeURIComponent(c));
 
-/** A robots.txt path rule as an anchored RegExp: `*` matches any run of characters, a trailing `$` ends the match. */
-function ruleToRegExp(rule: string): RegExp {
+/**
+ * Whether a robots.txt path rule matches: `*` matches any run of characters, a trailing `$` ends the match.
+ * Each literal part is found with indexOf, leftmost first, so a rule with many `*` can never backtrack.
+ */
+function matchesRule(pathname: string, rule: string): boolean {
   const anchored = rule.endsWith('$');
-  const body = encodeRule(anchored ? rule.slice(0, -1) : rule)
-    .split('*')
-    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
-    .join('.*');
-  return new RegExp(`^${body}${anchored ? '$' : ''}`);
+  const parts = encodeRule(anchored ? rule.slice(0, -1) : rule).split('*');
+  const first = parts[0] ?? '';
+  const last = parts.length > 1 ? (parts.pop() ?? '') : undefined;
+  if (!pathname.startsWith(first)) return false;
+  let at = first.length;
+  for (const part of parts.slice(1)) {
+    const found = pathname.indexOf(part, at);
+    if (found === -1) return false;
+    at = found + part.length;
+  }
+  if (last === undefined) return !anchored || at === pathname.length;
+  if (!anchored) return pathname.includes(last, at);
+  return pathname.length - last.length >= at && pathname.endsWith(last);
 }
 
 /**
@@ -32,7 +43,7 @@ function ruleToRegExp(rule: string): RegExp {
  * matched the way crawlers match them (RFC 9309): prefix match, `*` wildcard, trailing `$` anchor.
  */
 export function isDisallowedPath(pathname: string, disallow: readonly string[]): boolean {
-  return disallow.some((rule) => ruleToRegExp(rule).test(pathname));
+  return disallow.some((rule) => matchesRule(pathname, rule));
 }
 
 /** contentsignals.org preferences: `true` emits `yes`, `false` emits `no`, a missing key emits nothing. */

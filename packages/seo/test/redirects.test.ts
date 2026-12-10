@@ -12,6 +12,13 @@ describe('astroRedirectPattern', () => {
   });
 });
 
+describe('redirect source complexity (SEC-7)', () => {
+  test('many one-segment params stay allowed; too many wildcards fail with a readable error', () => {
+    expect(matchesAny([astroRedirectPattern('/[a]/[b]/[c]/[d]/[e]')], '/1/2/3/4/5')).toBe(true);
+    expect(() => parseRedirectsFile('/*a*a*a /new 301')).toThrow(/\[astrosuite-seo\] The redirect source "\/\*a\*a\*a" in _redirects is too complex/);
+  });
+});
+
 describe('parseRedirectsFile (_redirects)', () => {
   const patterns = parseRedirectsFile(['# comment', '', '/old-blog/*  /blog/:splat  301', '/news/:year/:slug /posts/:slug', '/gone /410.html 410', '/forced /x 301!'].join('\n'));
 
@@ -105,6 +112,18 @@ describe('parseVercelJson', () => {
     expect(warnings).toEqual([expect.stringMatching(/^\[astrosuite-seo\] Skipped vercel\.json redirect source "\/\(a"/)]);
     expect(matchesAny(patterns, '/ok')).toBe(true);
     expect(matchesAny(patterns, '/(a')).toBe(false);
+  });
+
+  test('skips sources that would backtrack catastrophically, so matching stays fast (SEC-7)', () => {
+    const warnings: string[] = [];
+    const sources = ['/:a((a+)+)', '/:a((a|aa)*)', '/:a*a:b*a:c*a:d*b', '/(blog|news)/:p((?!api/).*)'];
+    const patterns = parseVercelJson(JSON.stringify({ redirects: sources.map((source) => ({ source })) }), (m) => warnings.push(m));
+    expect(warnings).toEqual(sources.slice(0, 3).map((s) => expect.stringContaining(`"${s}"`)));
+    expect(warnings[0]).toMatch(/too complex/);
+    const start = performance.now();
+    expect(matchesAny(patterns, `/${'a'.repeat(5000)}!`)).toBe(false);
+    expect(matchesAny(patterns, '/news/x/y')).toBe(true);
+    expect(performance.now() - start).toBeLessThan(200);
   });
 
   test('throws a readable error on invalid JSON', () => {
