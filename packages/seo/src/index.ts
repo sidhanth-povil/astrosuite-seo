@@ -3,6 +3,7 @@ import type { AstroIntegration } from 'astro';
 import { pageKey, stripBase } from './build/links';
 import { runBuildChecks } from './build/run';
 import { resolveConfig, type ResolvedConfig, type SeoOptions } from './config';
+import { isDisallowedPath } from './robots';
 
 const VIRTUAL_ID = 'astrosuite-seo:config';
 
@@ -58,8 +59,7 @@ export default function seo(options: SeoOptions = {}): AstroIntegration {
 
 function isDisallowed(page: string, config: ResolvedConfig): boolean {
   if (config.robots === false) return false;
-  const { pathname } = new URL(page);
-  return config.robots.disallow.some((path) => pathname.startsWith(path));
+  return isDisallowedPath(new URL(page).pathname, config.robots.disallow);
 }
 
 export { resolveConfig } from './config';

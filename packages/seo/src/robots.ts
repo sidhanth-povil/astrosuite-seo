@@ -13,6 +13,28 @@ export function isIndexable(env: Env): boolean {
   return true;
 }
 
+/** Percent-encodes what a URL path would (non-ASCII, spaces, controls) and upper-cases existing escapes, per RFC 9309. */
+const encodeRule = (rule: string): string =>
+  rule.replace(/%[0-9a-f]{2}/gi, (e) => e.toUpperCase()).replace(/[^\x21-\x7E]/gu, (c) => encodeURIComponent(c));
+
+/** A robots.txt path rule as an anchored RegExp: `*` matches any run of characters, a trailing `$` ends the match. */
+function ruleToRegExp(rule: string): RegExp {
+  const anchored = rule.endsWith('$');
+  const body = encodeRule(anchored ? rule.slice(0, -1) : rule)
+    .split('*')
+    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+    .join('.*');
+  return new RegExp(`^${body}${anchored ? '$' : ''}`);
+}
+
+/**
+ * Whether a percent-encoded URL path (e.g. `new URL(page).pathname`) is blocked by any robots.txt `Disallow` rule,
+ * matched the way crawlers match them (RFC 9309): prefix match, `*` wildcard, trailing `$` anchor.
+ */
+export function isDisallowedPath(pathname: string, disallow: readonly string[]): boolean {
+  return disallow.some((rule) => ruleToRegExp(rule).test(pathname));
+}
+
 /** contentsignals.org preferences: `true` emits `yes`, `false` emits `no`, a missing key emits nothing. */
 export interface ContentSignal {
   search?: boolean;

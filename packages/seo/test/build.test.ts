@@ -101,6 +101,26 @@ describe('buildLlmsFullTxt', () => {
     expect(buildLlmsTxt(site, ps, [], ['/blog/drafts/'])).not.toContain('drafts');
   });
 
+  test('leaves out pages matched by wildcard or percent-encoded disallow rules (SEC-AI-2, AIR-R1)', () => {
+    const site = { name: 'S', url: 'https://x.test' };
+    const ps = [
+      parsePage('/drafts/a/', html('<title>A</title>', '<main>Secret A</main>')),
+      parsePage('/café/secret/', html('<title>C</title>', '<main>Secret C</main>')),
+      parsePage('/faq/', html('<title>FAQ</title>')),
+    ];
+    const full = buildLlmsFullTxt(site, ps, [], ['/drafts/*', '/caf%C3%A9/']);
+    expect(full).not.toContain('Secret');
+    expect(full).toContain('## FAQ');
+    expect(buildLlmsFullTxt(site, ps, [], ['/café/'])).not.toContain('Secret C');
+  });
+
+  test('matches llms.exclude without the Astro base (TG-V4)', () => {
+    const site = { name: 'S', url: 'https://x.test', base: '/blog' };
+    const ps = [parsePage('/drafts/x/', html('<title>Draft</title>', '<main>Draft text</main>'))];
+    expect(buildLlmsFullTxt(site, ps, ['/drafts/'])).not.toContain('Draft');
+    expect(buildLlmsTxt(site, ps, ['/drafts/'])).not.toContain('Draft');
+  });
+
   test('is just the header when there are no pages', () => {
     expect(buildLlmsFullTxt({ name: 'Sway', url: 'https://x.test' }, [], [])).toBe('# Sway\n');
   });

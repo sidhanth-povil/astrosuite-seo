@@ -90,6 +90,8 @@ seo({ site, robots: { disallow: ['/admin/'] } })
 
 Disallowed paths and pages marked `noindex` are left out of the sitemap, `llms.txt` and `llms-full.txt` automatically. Your own `sitemap.filter` still runs on top.
 
+`disallow` paths are full paths from the site root, so they include your Astro `base` (`/blog/admin/`). They are matched the way crawlers match them: `*` matches anything (`/drafts/*`), a trailing `$` ends the match (`/*.pdf$`), and non-ASCII paths can be written plainly (`/café/`) or percent-encoded (`/caf%C3%A9/`).
+
 #### AI crawlers
 
 Tell AI systems how they may use your content with a [Content Signals](https://contentsignals.org) line. Only the keys you give are written, into the `User-agent: *` group:
@@ -111,7 +113,7 @@ Built on the official [`@astrojs/sitemap`](https://docs.astro.build/en/guides/in
 
 ### llms.txt
 
-Lists every indexable page with its title and description, following [llmstxt.org](https://llmstxt.org). Exclude sections with `llms: { exclude: ['/drafts/'] }`.
+Lists every indexable page with its title and description, following [llmstxt.org](https://llmstxt.org). Exclude sections with `llms: { exclude: ['/drafts/'] }`. Unlike `robots.disallow`, `exclude` paths are plain prefixes relative to your Astro `base`: with `base: '/blog'`, `exclude: ['/drafts/']` leaves out `/blog/drafts/...`.
 
 It also writes `llms-full.txt`: the same pages, each as a `## Title` heading, its URL and the page's text, so an AI tool can read your whole site in one file. The text comes from `<main>` (everything in it except scripts and styles), or from `<body>` without scripts, styles, navigation, header and footer when there is no `<main>`. Turn it off with `llms: { full: false }`.
 

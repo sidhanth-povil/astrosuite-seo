@@ -1,3 +1,4 @@
+import { isDisallowedPath } from '../robots';
 import type { Page } from './html';
 
 export interface LlmsSite {
@@ -13,12 +14,12 @@ const rootPath = (site: LlmsSite, p: Page): string => `${(site.base ?? '/').repl
 const pageUrl = (site: LlmsSite, p: Page): string => new URL(rootPath(site, p), site.url).href;
 
 /**
- * Pages that llms.txt and llms-full.txt list: indexable, not under an `exclude` prefix (base-relative) and not under a
- * robots.txt `disallow` prefix (matched against the full path, base included, like the sitemap).
+ * Pages that llms.txt and llms-full.txt list: indexable, not under an `exclude` prefix (base-relative) and not blocked by
+ * a robots.txt `disallow` rule (matched like crawlers and the sitemap: against the encoded path, base included).
  */
 export function llmsPages(site: LlmsSite, pages: Page[], exclude: string[], disallow: string[] = []): Page[] {
   return pages.filter(
-    (p) => !p.noindex && !exclude.some((prefix) => p.path.startsWith(prefix)) && !disallow.some((prefix) => rootPath(site, p).startsWith(prefix)),
+    (p) => !p.noindex && !exclude.some((prefix) => p.path.startsWith(prefix)) && !isDisallowedPath(new URL(pageUrl(site, p)).pathname, disallow),
   );
 }
 

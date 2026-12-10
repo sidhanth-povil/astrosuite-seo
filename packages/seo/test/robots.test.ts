@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { buildRobotsTxt, isIndexable } from '../src/robots';
+import { buildRobotsTxt, isDisallowedPath, isIndexable } from '../src/robots';
 
 describe('isIndexable', () => {
   test('is indexable when no host preview env is set', () => {
@@ -74,5 +74,27 @@ describe('buildRobotsTxt', () => {
   test('preview builds still block everyone, ignoring the AI options', () => {
     const txt = buildRobotsTxt({ indexable: false, blockAiTraining: true, contentSignal: { search: true } });
     expect(txt).toBe('User-agent: *\nDisallow: /\n');
+  });
+});
+
+describe('isDisallowedPath', () => {
+  test('matches a plain prefix', () => {
+    expect(isDisallowedPath('/admin/users/', ['/admin/'])).toBe(true);
+    expect(isDisallowedPath('/administrator/', ['/admin/'])).toBe(false);
+  });
+
+  test('reads * and a trailing $ the way crawlers do (SEC-AI-2)', () => {
+    expect(isDisallowedPath('/drafts/a/', ['/drafts/*'])).toBe(true);
+    expect(isDisallowedPath('/a/b.pdf', ['/*.pdf$'])).toBe(true);
+    expect(isDisallowedPath('/a/b.pdf/x', ['/*.pdf$'])).toBe(false);
+    expect(isDisallowedPath('/a.b/', ['/a*b/'])).toBe(true);
+    expect(isDisallowedPath('/axb/', ['/a.b/'])).toBe(false);
+  });
+
+  test('matches non-ASCII rules in encoded or plain form against the encoded path (AIR-R1)', () => {
+    expect(isDisallowedPath('/caf%C3%A9/x/', ['/caf%C3%A9/'])).toBe(true);
+    expect(isDisallowedPath('/caf%C3%A9/x/', ['/caf%c3%a9/'])).toBe(true);
+    expect(isDisallowedPath('/caf%C3%A9/x/', ['/café/'])).toBe(true);
+    expect(isDisallowedPath('/cafe/', ['/café/'])).toBe(false);
   });
 });
