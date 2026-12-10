@@ -7,7 +7,8 @@
     "dev": "pnpm --filter playground dev",
     "build": "pnpm --filter playground build",
     "test": "pnpm --filter astrosuite-seo test",
-    "changeset": "changeset"
+    "changeset": "changeset",
+    "release": "sh scripts/stage-release.sh"
   },
   "devDependencies": {
     "@changesets/cli": "^3.1.0"
