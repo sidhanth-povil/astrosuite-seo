@@ -1,6 +1,8 @@
 import sitemap from '@astrojs/sitemap';
+import { fileURLToPath } from 'node:url';
 import type { AstroIntegration } from 'astro';
 import { pageKey, stripBase } from './build/links';
+import type { MigrationProject } from './build/migration';
 import { runBuildChecks } from './build/run';
 import { resolveConfig, type ResolvedConfig, type SeoOptions } from './config';
 import { isDisallowedPath } from './robots';
@@ -10,6 +12,7 @@ const VIRTUAL_ID = 'astrosuite-seo:config';
 export default function seo(options: SeoOptions = {}): AstroIntegration {
   let config: ResolvedConfig;
   let base = '/';
+  let project: MigrationProject | undefined;
   /** Noindex pages found in our astro:build:done, which runs before @astrojs/sitemap's (it is added after us). */
   let noindex = new Set<string>();
   const isNoindex = (page: string) => noindex.has(pageKey(stripBase(new URL(page).pathname, base)));
@@ -50,8 +53,16 @@ export default function seo(options: SeoOptions = {}): AstroIntegration {
           injectRoute({ pattern: '/robots.txt', entrypoint: new URL('./routes/robots.txt.ts', import.meta.url), prerender: true });
         }
       },
+      'astro:config:done': ({ config: astroConfig }) => {
+        // The final config, after every integration's updateConfig: redirects are read here, never by running a file.
+        project = {
+          root: fileURLToPath(astroConfig.root),
+          publicDir: fileURLToPath(astroConfig.publicDir),
+          redirects: Object.keys(astroConfig.redirects ?? {}),
+        };
+      },
       'astro:build:done': async ({ dir, logger }) => {
-        noindex = new Set((await runBuildChecks(config, dir, base, logger)).map(pageKey));
+        noindex = new Set((await runBuildChecks(config, dir, base, logger, project)).map(pageKey));
       },
     },
   };

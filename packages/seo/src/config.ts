@@ -40,6 +40,10 @@ export const optionsSchema = z.object({
       minWords: z.union([z.number().int().positive(), off]).default(150),
     }),
   ),
+  /** Off unless set: there is no sensible default list of old URLs. */
+  migration: z
+    .union([off, z.object({ urls: z.union([z.array(z.string()), z.string().min(1)]), failOnMissing: z.boolean().default(false) })])
+    .default(false),
 });
 
 /** Options for the astrosuite-seo integration. Every feature is on by default; pass `false` to turn one off. */
@@ -71,6 +75,11 @@ export interface SeoOptions {
   linkCheck?: false | { failOnBroken?: boolean; ignore?: string[] };
   /** `minWords`: warn on pages with fewer visible words (default 150, `false` turns it off). */
   audit?: false | { failOnError?: boolean; minWords?: number | false };
+  /**
+   * Migration guard (off by default): checks that every old URL still has a page or a redirect after the build.
+   * `urls` is a list of old URLs/paths, or a sitemap XML or text file path relative to the project root.
+   */
+  migration?: false | { urls: string[] | string; failOnMissing?: boolean };
 }
 type Parsed = z.output<typeof optionsSchema>;
 

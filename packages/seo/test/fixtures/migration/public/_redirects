@@ -1,0 +1,2 @@
+# Netlify / Cloudflare redirects
+/shop/*  /  301

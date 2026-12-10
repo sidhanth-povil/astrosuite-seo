@@ -74,4 +74,12 @@ describe('resolveConfig', () => {
   test('rejects disallow paths that do not start with /', () => {
     expect(() => resolveConfig({ site: { name: 'Example' }, robots: { disallow: ['admin'] } }, astro, {})).toThrow(/start with \//);
   });
+
+  test('migration is off by default and needs urls when on', () => {
+    expect(resolveConfig({ site: { name: 'Example' } }, astro, {}).migration).toBe(false);
+    expect(resolveConfig({ site: { name: 'Example' }, migration: { urls: 'old.txt' } }, astro, {}).migration).toEqual({ urls: 'old.txt', failOnMissing: false });
+    expect(resolveConfig({ site: { name: 'Example' }, migration: { urls: ['/a'], failOnMissing: true } }, astro, {}).migration).toEqual({ urls: ['/a'], failOnMissing: true });
+    expect(() => resolveConfig({ site: { name: 'Example' }, migration: {} as never }, astro, {})).toThrow(/migration/);
+    expect(() => resolveConfig({ site: { name: 'Example' }, migration: { urls: '' } }, astro, {})).toThrow(/migration/);
+  });
 });

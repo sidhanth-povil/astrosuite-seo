@@ -190,6 +190,53 @@ describe('astrosuite-seo integration', () => {
     expect(await read('llms.txt')).toContain('(https://example.com/)');
   }, 60_000);
 
+  describe('migration guard', () => {
+    const migrationRoot = fileURLToPath(new URL('./fixtures/migration/', import.meta.url));
+    afterEach(async () => {
+      await rm(`${migrationRoot}.astro/`, { recursive: true, force: true });
+    });
+
+    /** Builds the migration fixture (redirect pages off, so only redirect rules can cover old URLs) and returns its log. */
+    async function buildMigration(name: string, migration: SeoOptions['migration'], redirects: Record<string, string>) {
+      const lines: string[] = [];
+      const capture = (chunk: unknown) => { lines.push(String(chunk)); return true; };
+      const spies = [
+        vi.spyOn(process.stdout, 'write').mockImplementation(capture),
+        vi.spyOn(process.stderr, 'write').mockImplementation(capture),
+        vi.spyOn(console, 'log').mockImplementation((...a) => { lines.push(a.join(' ')); }),
+        vi.spyOn(console, 'warn').mockImplementation((...a) => { lines.push(a.join(' ')); }),
+      ];
+      try {
+        const options = { site: { name: 'M' }, linkCheck: false, audit: false, llms: false, migration } as const;
+        await build({ root: migrationRoot, outDir: `${migrationRoot}dist/${name}/`, site: 'https://example.com', logLevel: 'info', redirects, build: { redirects: false }, integrations: [seo(options)] });
+        return { output: lines.join(''), error: undefined };
+      } catch (error) {
+        return { output: lines.join(''), error: error as Error };
+      } finally {
+        spies.forEach((s) => s.mockRestore());
+      }
+    }
+
+    test('a text list: pages, Astro, _redirects, vercel.json and netlify.toml redirects cover old URLs; the rest fail the build', async () => {
+      const { output, error } = await buildMigration('text', { urls: 'old-urls.txt', failOnMissing: true }, { '/archive/[year]/[slug]': '/news/[year]/[slug]' });
+      expect(error?.message).toMatch(/\[astrosuite-seo\] Build failed: 1 old URL\(s\) not covered/);
+      expect(output).toContain('Old URL not covered: /gone/ (no page and no redirect)');
+      expect(output.match(/Old URL not covered/g)).toHaveLength(1);
+    }, 60_000);
+
+    test('a sitemap index with a local child: all covered, remote child skipped, one-line summary', async () => {
+      const { output, error } = await buildMigration('sitemap', { urls: 'old/sitemap-index.xml', failOnMissing: true }, { '/old-news': '/' });
+      expect(error).toBeUndefined();
+      expect(output).toContain('Migration guard: all 3 old URLs are covered.');
+      expect(output).toContain('skipped the remote sitemap https://old.example.com/remote-sitemap.xml');
+    }, 60_000);
+
+    test('rejects a urls file outside the project root', async () => {
+      const { error } = await buildMigration('outside', { urls: '../basic/src/pages/index.astro' }, {});
+      expect(error?.message).toMatch(/outside the project root/);
+    }, 60_000);
+  });
+
   test('writes no robots.txt when robots is false', async () => {
     const read = await buildFixture('off', { robots: false });
     await expect(read('robots.txt')).rejects.toThrow();

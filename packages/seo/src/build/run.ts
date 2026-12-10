@@ -7,6 +7,7 @@ import { auditPages } from './audit';
 import { parsePage, type Page } from './html';
 import { findBrokenLinks } from './links';
 import { buildLlmsFullTxt, buildLlmsTxt, llmsPages, type LlmsSite } from './llms';
+import { checkMigration, type MigrationOptions, type MigrationProject } from './migration';
 
 const MAX_LISTED = 20;
 
@@ -54,9 +55,36 @@ async function writeLlms(
   logger.info(`llms-full.txt written (${plural(n, 'page')}, ${(Buffer.byteLength(full) / 1024).toFixed(1)} KB).`);
 }
 
-/** Runs the post-build checks and returns the site paths of noindex pages, for the sitemap filter. */
-export async function runBuildChecks(config: ResolvedConfig, dir: URL, base: string, logger: AstroIntegrationLogger): Promise<string[]> {
-  if (config.llms === false && config.linkCheck === false && config.audit === false && config.sitemap === false) return [];
+/** Warns about old URLs with no page and no redirect; returns a failure message when the build should fail. */
+async function migrationGuard(
+  options: MigrationOptions,
+  project: MigrationProject,
+  files: Set<string>,
+  base: string,
+  logger: AstroIntegrationLogger,
+): Promise<string | undefined> {
+  const { total, missing } = await checkMigration(options, project, files, base, (m) => logger.warn(m));
+  if (!missing.length) {
+    logger.info(`Migration guard: all ${plural(total, 'old URL')} are covered.`);
+    return undefined;
+  }
+  report(logger, missing.map((p) => `Old URL not covered: ${p} (no page and no redirect)`));
+  return options.failOnMissing ? `${missing.length} old URL(s) not covered` : undefined;
+}
+
+/**
+ * Runs the post-build checks and returns the site paths of noindex pages, for the sitemap filter.
+ * `project` (root, public dir, Astro redirects) is needed by the migration guard.
+ */
+export async function runBuildChecks(
+  config: ResolvedConfig,
+  dir: URL,
+  base: string,
+  logger: AstroIntegrationLogger,
+  project?: MigrationProject,
+): Promise<string[]> {
+  const isAllOff = config.llms === false && config.linkCheck === false && config.audit === false && config.migration === false;
+  if (isAllOff && config.sitemap === false) return [];
   const { files, pages } = await readSite(dir);
   const failures: string[] = [];
 
@@ -85,6 +113,12 @@ export async function runBuildChecks(config: ResolvedConfig, dir: URL, base: str
     const errors = issues.filter((i) => i.level === 'error').length;
     if (!issues.length) logger.info(`SEO audit passed for ${pages.length} page${pages.length === 1 ? '' : 's'}.`);
     if (errors && config.audit.failOnError) failures.push(`${errors} SEO error(s)`);
+  }
+
+  if (config.migration !== false) {
+    if (!project) throw new Error('[astrosuite-seo] The migration guard needs the Astro project paths.');
+    const failure = await migrationGuard(config.migration, project, files, base, logger);
+    if (failure) failures.push(failure);
   }
 
   if (failures.length) throw new Error(`[astrosuite-seo] Build failed: ${failures.join(', ')}. See the warnings above.`);

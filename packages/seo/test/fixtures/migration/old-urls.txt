@@ -1,0 +1,7 @@
+# Old WordPress URLs
+https://old.example.com/about
+/archive/2019/hello/
+/shop/item-1
+/posts/hello
+/team/jane
+/gone/

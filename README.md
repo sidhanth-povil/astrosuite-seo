@@ -169,6 +169,30 @@ Every JSON-LD block is parsed, and each top-level entity (including arrays and `
 
 The `astrosuite-seo/schema` builders pass these checks when you give them the fields above.
 
+### Migration guard
+
+Moving a site to Astro? List the old site's URLs and the build checks that each one still lands somewhere: a built page or file, or a redirect. Off by default.
+
+```js
+seo({ site, migration: { urls: 'old-sitemap.xml', failOnMissing: true } })
+```
+
+`urls` is either a list (`['/about', 'https://old.example.com/blog/hello/']`) or a file path relative to your project root:
+
+- a sitemap XML: every `<loc>` is read. In a sitemap index, children given as relative paths (`<loc>part-1.xml</loc>`, resolved next to the index file) are read too; remote children are skipped with a warning, because nothing is ever fetched from the network.
+- a text file with one URL or path per line; lines starting with `#` are comments.
+
+Only the path of each URL matters, and a trailing slash doesn't. An old path is covered when:
+
+- a built page or file exists for it (the same matching as the broken-link check, relative to your Astro `base`), or
+- a redirect matches it, from any of:
+  - `redirects` in `astro.config` (`[param]` and `[...rest]` segments work; relative to `base`),
+  - `public/_redirects` (Netlify and Cloudflare Pages: `*` splats and `:placeholder` segments; `4xx` rules don't count),
+  - `vercel.json` `redirects[].source` (`:param`, `:param*` and `(.*)`),
+  - `netlify.toml` `[[redirects]]` `from = "..."`.
+
+Each uncovered path is reported as `Old URL not covered: /x/ (no page and no redirect)`; when everything is covered you get a one-line summary. `failOnMissing: true` fails the build instead of only warning. Files are only read, never run: `vercel.json` is parsed as JSON, `netlify.toml` with a small line reader, and Astro redirects come from the resolved Astro config. The `urls` file must be inside your project root.
+
 ## Options
 
 | Option | Default | |
@@ -183,6 +207,7 @@ The `astrosuite-seo/schema` builders pass these checks when you give them the fi
 | `llms` | on, with `llms-full.txt` | `false` or `{ exclude, full }` |
 | `linkCheck` | on, warn only | `false` or `{ failOnBroken, ignore }` |
 | `audit` | on, warn only | `false` or `{ failOnError, minWords }` |
+| `migration` | off | `{ urls, failOnMissing }`: old URLs that must keep a page or a redirect |
 
 Works with Astro 5 and later.
 

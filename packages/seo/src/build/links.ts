@@ -36,13 +36,17 @@ export function isStatusCodePage(path: string): boolean {
   return /(?:^|\/)(?:404|500)$/.test(pageKey(path));
 }
 
+/** True when a built file serves `path`: `/faq`, `/faq/` and `/faq.html` all find faq/index.html or faq.html. */
+export function fileExists(files: ReadonlySet<string>, path: string): boolean {
+  return files.has(path) || files.has(`${path}/`) || files.has(path.replace(/\/$/, '')) || files.has(`${path}.html`);
+}
+
 /**
  * Internal links that point at no built file.
  * `files` holds every built path: `/faq/` for faq/index.html, `/logo.png` for assets.
  */
 export function findBrokenLinks(pages: Page[], files: Set<string>, ignore: string[], base = '/'): BrokenLink[] {
-  const exists = (path: string) =>
-    files.has(path) || files.has(`${path}/`) || files.has(path.replace(/\/$/, '')) || files.has(`${path}.html`);
+  const exists = (path: string) => fileExists(files, path);
 
   return pages.flatMap((page) =>
     page.links
