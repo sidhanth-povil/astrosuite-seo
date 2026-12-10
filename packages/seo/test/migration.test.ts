@@ -42,6 +42,23 @@ describe('loadOldPaths', () => {
     expect(warnings).toEqual([expect.stringContaining('https://old.test/remote.xml')]);
   });
 
+  test('decodes entities in loc paths and unwraps CDATA (TG-MIG-3, TG-MIG-4)', async () => {
+    await writeFile(join(root, 'sitemap.xml'), '<urlset><url><loc>https://old.test/r&amp;d/</loc></url><url><loc><![CDATA[https://old.test/c/]]></loc></url></urlset>');
+    expect(await loadOldPaths('sitemap.xml', root, noop)).toEqual(['/r&d/', '/c/']);
+  });
+
+  test('a malformed sitemap with an unclosed <loc> parses quickly (SEC-MIG-1)', async () => {
+    await writeFile(join(root, 'bad.xml'), `<urlset><url><loc>https://old.test/ok/</loc></url><loc>${' '.repeat(50000)}x`);
+    const start = performance.now();
+    expect(await loadOldPaths('bad.xml', root, noop)).toEqual(['/ok/']);
+    expect(performance.now() - start).toBeLessThan(200);
+  });
+
+  test('stops at a sitemap index that lists itself (TG-MIG-2)', async () => {
+    await writeFile(join(root, 'index.xml'), '<sitemapindex><sitemap><loc>index.xml</loc></sitemap></sitemapindex>');
+    await expect(loadOldPaths('index.xml', root, noop)).rejects.toThrow(/nest deeper than 5 levels/);
+  });
+
   test('rejects files outside the project root', async () => {
     await expect(loadOldPaths('../outside.txt', root, noop)).rejects.toThrow(/\[astrosuite-seo\] .*outside the project root/);
     await expect(loadOldPaths('/etc/hosts', root, noop)).rejects.toThrow(/outside the project root/);
@@ -86,8 +103,19 @@ describe('checkMigration', () => {
   test('page and Astro redirect matching is relative to the Astro base; host redirects see the full path', async () => {
     await mkdir(join(root, 'public'));
     await writeFile(join(root, 'public/_redirects'), '/docs/old /docs/new\n');
-    const urls = ['/docs/about/', '/docs/blog/x', '/docs/old', '/about/'];
-    expect(await checkMigration({ urls }, project(), files, '/docs', noop)).toEqual({ total: 4, missing: ['/about/'] });
+    const urls = ['/docs/about/', '/docs/blog/x', '/docs/old', '/about/', '/abcd/about/', '/docsabout/'];
+    expect(await checkMigration({ urls }, project(), files, '/docs', noop)).toEqual({ total: 6, missing: ['/about/', '/abcd/about/', '/docsabout/'] });
+  });
+
+  test('an old .../index.html URL is covered by the built page (MIG-1)', async () => {
+    const urls = ['/index.html', '/about/index.html', '/nope/index.html'];
+    expect(await checkMigration({ urls }, project(), files, '/', noop)).toEqual({ total: 3, missing: ['/nope/index.html'] });
+  });
+
+  test('percent-encoded old URLs match decoded pages and redirects; malformed ones are missing (TG-MIG-5)', async () => {
+    const urls = ['/caf%C3%A9/', '/blog/%C3%BCber', '/bad%E0%A4%A'];
+    const result = await checkMigration({ urls }, project(), new Set(['/', '/café/']), '/', noop);
+    expect(result).toEqual({ total: 3, missing: ['/bad%E0%A4%A'] });
   });
 });
 

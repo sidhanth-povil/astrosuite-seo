@@ -88,7 +88,7 @@ export function parseNetlifyToml(text: string): RegExp[] {
   let current: TomlRedirect | undefined;
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
-    const table = line.match(/^\[(\[)?\s*([^\]]+?)\s*\]\]?$/);
+    const table = line.match(/^\[(\[)?\s*([^\]]+?)\s*\]\]?\s*(?:#.*)?$/);
     if (table) {
       current = table[1] && table[2] === 'redirects' ? {} : undefined;
       if (current) blocks.push(current);

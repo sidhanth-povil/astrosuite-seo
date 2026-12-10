@@ -22,6 +22,12 @@ describe('parseRedirectsFile (_redirects)', () => {
     expect(matchesAny(patterns, '/forced/')).toBe(true);
   });
 
+  test('an absolute-URL from keeps only its path (TG-MIG-6)', () => {
+    const absolute = parseRedirectsFile('https://old.example.com/blog/* /posts/:splat 301');
+    expect(matchesAny(absolute, '/blog/x')).toBe(true);
+    expect(matchesAny(parseNetlifyToml('[[redirects]]\nfrom = "https://old.example.com/n/*"\nto = "/"\n'), '/n/x')).toBe(true);
+  });
+
   test('a 4xx rule is not a redirect', () => {
     expect(matchesAny(patterns, '/gone')).toBe(false);
   });
@@ -78,5 +84,11 @@ describe('parseNetlifyToml', () => {
     expect(matchesAny(patterns, '/gone')).toBe(false);
     expect(matchesAny(patterns, '/not-a-redirect')).toBe(false);
     expect(matchesAny(patterns, '/headers-not-redirects')).toBe(false);
+  });
+
+  test('a table header with a trailing comment still starts a block (MIG-2)', () => {
+    const patterns = parseNetlifyToml('[build] # settings\nfrom = "/build"\n[[redirects]] # old blog\nfrom = "/old/*"\nto = "/new"\n');
+    expect(matchesAny(patterns, '/old/a')).toBe(true);
+    expect(matchesAny(patterns, '/build')).toBe(false);
   });
 });

@@ -50,8 +50,19 @@ function decodeXml(text: string): string {
   return text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 }
 
-const sitemapLocs = (xml: string): string[] =>
-  [...xml.matchAll(/<loc>\s*(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?\s*<\/loc>/g)].map((m) => decodeXml(m[1]!.trim()));
+/** Every `<loc>` value, CDATA unwrapped. A linear indexOf scan: a regex here backtracks badly on an unclosed `<loc>`. */
+function sitemapLocs(xml: string): string[] {
+  const locs: string[] = [];
+  for (let start = xml.indexOf('<loc>'); start !== -1; start = xml.indexOf('<loc>', start)) {
+    const end = xml.indexOf('</loc>', start + 5);
+    if (end === -1) break;
+    const raw = xml.slice(start + 5, end).trim();
+    const cdata = raw.startsWith('<![CDATA[') && raw.endsWith(']]>') ? raw.slice(9, -3).trim() : undefined;
+    locs.push(cdata ?? decodeXml(raw));
+    start = end + 6;
+  }
+  return locs;
+}
 
 /** Reads a sitemap (following local sitemap-index children) or a one-URL-per-line text file. Never fetches. */
 async function readUrlFile(root: string, target: string, label: string, warn: Warn, depth = 0): Promise<string[]> {
@@ -136,7 +147,8 @@ function isCovered(path: string, files: ReadonlySet<string>, redirects: Redirect
   if (prefix && decoded !== prefix && !decoded.startsWith(`${prefix}/`)) return false;
   const sitePath = decoded.slice(prefix.length) || '/';
   const bare = sitePath.replace(/(.)\/$/, '$1');
-  return fileExists(files, sitePath) || fileExists(files, bare) || matchesAny(redirects.site, sitePath);
+  const dir = sitePath.replace(/\/index\.html$/, '/');
+  return fileExists(files, sitePath) || fileExists(files, bare) || fileExists(files, dir) || matchesAny(redirects.site, sitePath);
 }
 
 /** Checks every old URL against the built files and the project's redirects. */
