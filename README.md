@@ -296,10 +296,12 @@ For pages, only the path of each URL matters, and a trailing slash doesn't. An o
 - a redirect matches it, from any of:
   - `redirects` in `astro.config` (`[param]` and `[...rest]` segments work; relative to `base`),
   - `public/_redirects` (Netlify and Cloudflare Pages: `*` splats and `:placeholder` segments; `4xx` rules don't count),
-  - `vercel.json` `redirects[].source` (`:param`, `:param*`, `:param+`, `:param?`, `:param(regex)` and `(regex)` groups, nested ones like `/((?!api/).*)` included; a source that can't be read, or that is too complex to match safely (a repeated group that itself repeats, like `(a+)+`, or more than two `.*`-style wildcards), is skipped with a warning),
+  - `vercel.json` `redirects[].source` (`:param`, `:param*`, `:param+`, `:param?`, `:param(regex)` and `(regex)` groups, nested ones like `/((?!api/).*)` included; a source that can't be read is skipped with a warning),
   - `netlify.toml` `[[redirects]]` `from = "..."`.
 
 A redirect for one host (an absolute `from` like `https://old.example.com/blog/*`, or a `vercel.json` `has` host condition) only covers old URLs listed with that host. A whole-domain move such as `https://www.example.com/* https://example.com/:splat` covers nothing by itself, because each path still needs a page on the new site. Redirect sources can be written percent-encoded (`/caf%C3%A9`) or not (`/café`).
+
+A redirect source can never hang the build. Matching runs in a worker thread, and a source that takes more than 250 ms to match all the old URLs is stopped and skipped with a warning: `The redirect source "..." in vercel.json took too long to match and was skipped, so it covers no old URL.` A source that is clearly too complex (a repeated group that itself repeats, like `(a+)+`, or more than two `*` / `.*`-style wildcards) is skipped with a warning before it runs, from any of the files above. A skipped source covers no old URL; the other sources still count.
 
 Each uncovered path is reported as `Old URL not covered: /x/ (no page and no redirect)`; when everything is covered you get a one-line summary. If no old URLs are found at all (an empty list or file, or a sitemap index whose children were all skipped), you get a warning that nothing was checked. `failOnMissing: true` fails the build instead of only warning, in both cases. Files are only read, never run: `vercel.json` is parsed as JSON, `netlify.toml` with a small line reader, and Astro redirects come from the resolved Astro config. The `urls` file must be inside your project root.
 

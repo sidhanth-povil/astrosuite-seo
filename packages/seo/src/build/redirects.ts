@@ -1,3 +1,5 @@
+import type { RedirectRule } from './match-worker';
+
 /**
  * Redirect sources turned into path matchers, for the migration guard. Files are parsed as text, never executed.
  * Every pattern is anchored and matched against a URL pathname (`/a/b`). A rule tied to one host (an absolute `from`,
@@ -50,29 +52,38 @@ function classEnd(regex: string, open: number): number {
   return regex.length;
 }
 
-function compile(source: string, regex: string, file: string): RegExp {
+type Warn = (message: string) => void;
+
+/**
+ * Compiles one source. A source that is clearly too complex is skipped with a warning (a cheap fast path: matching
+ * itself runs under a time budget, see match-worker.ts); a regex that does not compile throws.
+ */
+function compile(source: string, regex: string, file: string, warn: Warn): RedirectRule[] {
   if (isTooComplex(regex)) {
-    throw new Error(`[astrosuite-seo] The redirect source "${source}" in ${file} ${TOO_COMPLEX}.`);
+    warn(`[astrosuite-seo] Skipped ${file} redirect source "${source}": it ${TOO_COMPLEX}, so it covers no old URL.`);
+    return [];
   }
   try {
-    return new RegExp(`^${regex}$`);
+    return [{ pattern: new RegExp(`^${regex}$`), source, file }];
   } catch {
     throw new Error(`[astrosuite-seo] Could not read the redirect source "${source}" in ${file}.`);
   }
 }
 
-/** True when a pattern matches the path, with or without its trailing slash. */
-export function matchesAny(patterns: RegExp[], path: string): boolean {
-  const other = path.endsWith('/') ? path.slice(0, -1) : `${path}/`;
-  return patterns.some((p) => p.test(path) || p.test(other));
+/** A path and its form with the trailing slash toggled: redirects match either. */
+export const slashForms = (path: string): string[] => [path, path.endsWith('/') ? path.slice(0, -1) : `${path}/`];
+
+/** True when a rule matches the path, with or without its trailing slash. In-thread, for trusted or tested rules. */
+export function matchesAny(rules: readonly RedirectRule[], path: string): boolean {
+  return rules.some((r) => slashForms(path).some((form) => r.pattern.test(form)));
 }
 
 /** An Astro `redirects` key: `[param]` matches one segment, `[...rest]` any number (including none). */
-export function astroRedirectPattern(key: string): RegExp {
+export function astroRedirectPattern(key: string, warn: Warn = () => {}): RedirectRule[] {
   const regex = key.replace(/\[\.\.\.[^\]]+\]|\[[^\]]+\]|[.*+?^${}()|[\]\\]/g, (t) =>
     t.startsWith('[...') ? '.*' : t.startsWith('[') && t.length > 1 ? '[^/]+' : escape(t),
   );
-  return compile(key, regex, 'astro.config redirects');
+  return compile(key, regex, 'astro.config redirects', warn);
 }
 
 const ABSOLUTE = /^https?:\/\/([^/]+)/i;
@@ -81,10 +92,10 @@ const ABSOLUTE = /^https?:\/\/([^/]+)/i;
 const onHost = (host: string | undefined, regex: string): string => (host ? `${escape(host.toLowerCase())}${regex}` : regex);
 
 /** Netlify/Cloudflare `from` syntax: `*` splat and `:placeholder` segments. Absolute URLs only match their own host. */
-function hostPattern(from: string, file: string): RegExp {
+function hostPattern(from: string, file: string, warn: Warn): RedirectRule[] {
   const path = from.replace(ABSOLUTE, '') || '/';
   const regex = path.replace(/\*|:\w+|[.+?^${}()|[\]\\]/g, (t) => (t === '*' ? '.*' : t.startsWith(':') ? '[^/]+' : escape(t)));
-  return compile(from, onHost(from.match(ABSOLUTE)?.[1], regex), file);
+  return compile(from, onHost(from.match(ABSOLUTE)?.[1], regex), file, warn);
 }
 
 /**
@@ -98,14 +109,14 @@ const isDomainMove = (from: string, to: string | undefined): boolean =>
 const isErrorStatus = (status: string | undefined): boolean => status !== undefined && /^4\d\d/.test(status);
 
 /** `public/_redirects` (Netlify and Cloudflare Pages): `from to [status]` per line, `#` comments. */
-export function parseRedirectsFile(text: string): RegExp[] {
+export function parseRedirectsFile(text: string, warn: Warn = () => {}): RedirectRule[] {
   return text
     .split(/\r?\n/)
     .map((line) => line.trim().split(/\s+/))
     .filter(([from]) => from && !from.startsWith('#'))
     .filter((tokens) => !isErrorStatus(tokens.slice(2).find((t) => /^\d{3}!?$/.test(t))))
     .filter(([from, to]) => !isDomainMove(from!, to))
-    .map(([from]) => hostPattern(from!, '_redirects'));
+    .flatMap(([from]) => hostPattern(from!, '_redirects', warn));
 }
 
 /** The index just past the `)` closing the `(` at `open` (escapes and nesting respected), or -1 when unbalanced. */
@@ -138,7 +149,7 @@ function vercelParam(source: string, i: number): { regex: string; end: number } 
 }
 
 /** A vercel.json `source` (path-to-regexp): `:param`, `:param*`, `:param+`, `:param?`, `:param(regex)` and `(regex)` groups. */
-function vercelPattern(source: string, host: string | undefined): RegExp {
+function vercelPattern(source: string, host: string | undefined, warn: Warn): RedirectRule[] {
   let regex = '';
   for (let i = 0; i < source.length; ) {
     if (source[i] === ':' && /\w/.test(source[i + 1] ?? '')) {
@@ -155,16 +166,15 @@ function vercelPattern(source: string, host: string | undefined): RegExp {
       i++;
     }
   }
-  return compile(source, onHost(host, regex), 'vercel.json');
+  return compile(source, onHost(host, regex), 'vercel.json', warn);
 }
 
 /** A source that cannot be read covers nothing: warn and skip it rather than fail the build over one rule. */
-function tryVercelPattern(source: string, host: string | undefined, warn: (message: string) => void): RegExp[] {
+function tryVercelPattern(source: string, host: string | undefined, warn: Warn): RedirectRule[] {
   try {
-    return [vercelPattern(source, host)];
-  } catch (error) {
-    const reason = String(error).includes(TOO_COMPLEX) ? `it ${TOO_COMPLEX}` : 'it could not be read';
-    warn(`[astrosuite-seo] Skipped vercel.json redirect source "${source}": ${reason}, so it covers no old URL.`);
+    return vercelPattern(source, host, warn);
+  } catch {
+    warn(`[astrosuite-seo] Skipped vercel.json redirect source "${source}": it could not be read, so it covers no old URL.`);
     return [];
   }
 }
@@ -182,7 +192,7 @@ function vercelHost(has: unknown): string | undefined {
 }
 
 /** vercel.json `redirects[].source` (and its `has` host condition), parsed as JSON. */
-export function parseVercelJson(text: string, warn: (message: string) => void = () => {}): RegExp[] {
+export function parseVercelJson(text: string, warn: Warn = () => {}): RedirectRule[] {
   let json: unknown;
   try {
     json = JSON.parse(text);
@@ -204,7 +214,7 @@ interface TomlRedirect {
 }
 
 /** netlify.toml `[[redirects]]` blocks, read with a minimal line parser: only `from`, `to` and `status` matter. */
-export function parseNetlifyToml(text: string): RegExp[] {
+export function parseNetlifyToml(text: string, warn: Warn = () => {}): RedirectRule[] {
   const blocks: TomlRedirect[] = [];
   let current: TomlRedirect | undefined;
   for (const raw of text.split(/\r?\n/)) {
@@ -220,5 +230,5 @@ export function parseNetlifyToml(text: string): RegExp[] {
   }
   return blocks
     .filter((b): b is TomlRedirect & { from: string } => b.from !== undefined && !isErrorStatus(b.status) && !isDomainMove(b.from, b.to))
-    .map((b) => hostPattern(b.from, 'netlify.toml'));
+    .flatMap((b) => hostPattern(b.from, 'netlify.toml', warn));
 }

@@ -171,6 +171,40 @@ describe('checkMigration', () => {
     expect(result).toEqual({ total: 2, missing: ['/api/x'] });
     expect(warnings).toEqual([expect.stringContaining('Skipped vercel.json redirect source "/(a"')]);
   });
+
+  test('documented vercel.json source forms cover old URLs through the matching worker', async () => {
+    const sources = ['/a/:slug', '/b/:path*', '/c/:path+', '/d/(.*)', '/e/((?!api/).*)', '/f/:id(\\d+)'];
+    await writeFile(join(root, 'vercel.json'), JSON.stringify({ redirects: sources.map((source) => ({ source, destination: '/' })) }));
+    const urls = ['/a/x', '/a/x/y', '/b', '/b/x/y', '/c/x/y', '/c', '/d/x/y', '/e/x', '/e/api/x', '/f/12', '/f/ab'];
+    const result = await checkMigration({ urls }, { ...project(), redirects: [] }, files, '/', noop);
+    expect(result).toEqual({ total: 11, missing: ['/a/x/y', '/c', '/e/api/x', '/f/ab'] });
+  });
+
+  test('a redirect source that takes too long to match is skipped with a warning; the others still match (SEC-7)', async () => {
+    const slow = ['/([a-z]*[a-z]*[a-z]*[a-z]*[a-z]*)x', '/(\\w*\\w*\\w*\\w*\\w*)x', '/([^/]*[^/]*[^/]*[^/]*[^/]*)x', '/:a([a-z]*[a-z]*[a-z]*[a-z]*)x', '/(\\d+\\d+\\d+\\d+\\d+)x'];
+    await writeFile(join(root, 'vercel.json'), JSON.stringify({ redirects: [...slow, '/ok/:slug'].map((source) => ({ source, destination: '/' })) }));
+    const letters = `/${'a'.repeat(200)}`;
+    const digits = `/${'1'.repeat(200)}`;
+    const warnings: string[] = [];
+    const start = performance.now();
+    const result = await checkMigration({ urls: [letters, digits, '/ok/x', '/lost'] }, project(), files, '/', (m) => warnings.push(m));
+    expect(performance.now() - start).toBeLessThan(5000);
+    expect(result).toEqual({ total: 4, missing: [letters, digits, '/lost'] });
+    expect(warnings).toEqual(slow.map((s) => expect.stringContaining(`"${s}" in vercel.json took too long to match and was skipped`)));
+  });
+
+  test('_redirects and Astro redirects with too many splats are skipped with a warning, not a failed build (SEC-7)', async () => {
+    await mkdir(join(root, 'public'));
+    await writeFile(join(root, 'public/_redirects'), '/a/*/b/*/c/* /x 301\n/ok/* /x 301\n');
+    const warnings: string[] = [];
+    const redirects = ['/[...a]/m/[...b]/n/[...c]'];
+    const result = await checkMigration({ urls: ['/a/1/b/2/c/3', '/ok/1', '/1/m/2/n/3'] }, { ...project(), redirects }, files, '/', (m) => warnings.push(m));
+    expect(result).toEqual({ total: 3, missing: ['/a/1/b/2/c/3', '/1/m/2/n/3'] });
+    expect(warnings).toEqual([
+      expect.stringContaining('Skipped _redirects redirect source "/a/*/b/*/c/*": it is too complex'),
+      expect.stringContaining('Skipped astro.config redirects redirect source "/[...a]/m/[...b]/n/[...c]": it is too complex'),
+    ]);
+  });
 });
 
 describe('runBuildChecks with migration', () => {

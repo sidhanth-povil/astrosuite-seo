@@ -2,7 +2,8 @@ import { access, readFile, realpath } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileExists } from './links';
 import { pathInsideRoot } from './paths';
-import { astroRedirectPattern, matchesAny, parseNetlifyToml, parseRedirectsFile, parseVercelJson } from './redirects';
+import { matchRules, type RedirectRule } from './match-worker';
+import { astroRedirectPattern, parseNetlifyToml, parseRedirectsFile, parseVercelJson, slashForms } from './redirects';
 
 /** Old URLs (or a project file listing them) that must still resolve after the move to Astro. */
 export interface MigrationOptions {
@@ -150,9 +151,9 @@ async function readOptional(path: string): Promise<string | undefined> {
 
 interface Redirects {
   /** Host redirects (_redirects, vercel.json, netlify.toml) see the full path. */
-  host: RegExp[];
+  host: RedirectRule[];
   /** Astro redirects, like pages, are relative to the Astro base. */
-  site: RegExp[];
+  site: RedirectRule[];
 }
 
 async function loadRedirects(project: MigrationProject, warn: Warn): Promise<Redirects> {
@@ -163,11 +164,11 @@ async function loadRedirects(project: MigrationProject, warn: Warn): Promise<Red
   ]);
   return {
     host: [
-      ...(redirectsFile === undefined ? [] : parseRedirectsFile(redirectsFile)),
+      ...(redirectsFile === undefined ? [] : parseRedirectsFile(redirectsFile, warn)),
       ...(vercel === undefined ? [] : parseVercelJson(vercel, warn)),
-      ...(netlify === undefined ? [] : parseNetlifyToml(netlify)),
+      ...(netlify === undefined ? [] : parseNetlifyToml(netlify, warn)),
     ],
-    site: project.redirects.map(astroRedirectPattern),
+    site: project.redirects.flatMap((key) => astroRedirectPattern(key, warn)),
   };
 }
 
@@ -187,20 +188,29 @@ function underBase(path: string, base: string): string | undefined {
 }
 
 /** Redirect rules are written either percent-encoded or decoded, so both forms of the path are tried. */
-function isCovered({ host, path }: OldUrl, files: ReadonlySet<string>, redirects: Redirects, base: string): boolean {
-  const decoded = safeDecode(path);
-  const forms = [...new Set([path, decoded])];
-  const hostForms = host ? forms.map((f) => `${host}${f}`) : [];
-  if ([...forms, ...hostForms].some((f) => matchesAny(redirects.host, f))) return true;
-  const sitePath = underBase(decoded, base);
+const pathForms = (path: string): string[] => [...new Set([path, safeDecode(path)])];
+
+/** What host redirects are matched against: every form of the path, also prefixed with its host when it had one. */
+function hostInputs({ host, path }: OldUrl): string[] {
+  const forms = pathForms(path);
+  return [...forms, ...(host ? forms.map((f) => `${host}${f}`) : [])].flatMap(slashForms);
+}
+
+/** What Astro redirects are matched against: every form of the path relative to the base. */
+function siteInputs({ path }: OldUrl, base: string): string[] {
+  return pathForms(path)
+    .map((f) => underBase(f, base))
+    .filter((f): f is string => f !== undefined)
+    .flatMap(slashForms);
+}
+
+/** True when the old URL is a built page or file. */
+function isBuilt({ path }: OldUrl, files: ReadonlySet<string>, base: string): boolean {
+  const sitePath = underBase(safeDecode(path), base);
   if (sitePath === undefined) return false;
   const bare = sitePath.replace(/(.)\/$/, '$1');
   const dir = sitePath.replace(/\/index\.html$/, '/');
-  if (fileExists(files, sitePath) || fileExists(files, bare) || fileExists(files, dir)) return true;
-  return forms.some((f) => {
-    const site = underBase(f, base);
-    return site !== undefined && matchesAny(redirects.site, site);
-  });
+  return fileExists(files, sitePath) || fileExists(files, bare) || fileExists(files, dir);
 }
 
 /** Checks every old URL against the built files and the project's redirects. */
@@ -213,6 +223,11 @@ export async function checkMigration(
 ): Promise<MigrationResult> {
   const urls = await loadOldUrls(options.urls, project.root, warn);
   const redirects = await loadRedirects(project, warn);
-  const missing = urls.filter((u) => !isCovered(u, files, redirects, base)).map((u) => u.path);
+  const unbuilt = urls.filter((u) => !isBuilt(u, files, base));
+  const [byHost, bySite] = await Promise.all([
+    matchRules(redirects.host, unbuilt.map(hostInputs), warn),
+    matchRules(redirects.site, unbuilt.map((u) => siteInputs(u, base)), warn),
+  ]);
+  const missing = unbuilt.filter((_, i) => !byHost.has(i) && !bySite.has(i)).map((u) => u.path);
   return { total: urls.length, missing: [...new Set(missing)] };
 }

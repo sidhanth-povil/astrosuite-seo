@@ -3,19 +3,21 @@ import { astroRedirectPattern, matchesAny, parseNetlifyToml, parseRedirectsFile,
 
 describe('astroRedirectPattern', () => {
   test('matches static keys, [param] and [...rest] segments, trailing-slash tolerant', () => {
-    expect(matchesAny([astroRedirectPattern('/old')], '/old/')).toBe(true);
-    expect(matchesAny([astroRedirectPattern('/blog/[slug]')], '/blog/hello/')).toBe(true);
-    expect(matchesAny([astroRedirectPattern('/blog/[slug]')], '/blog/a/b/')).toBe(false);
-    expect(matchesAny([astroRedirectPattern('/docs/[...rest]')], '/docs/a/b/c')).toBe(true);
-    expect(matchesAny([astroRedirectPattern('/docs/[...rest]')], '/docs')).toBe(true);
-    expect(matchesAny([astroRedirectPattern('/a.b')], '/aXb')).toBe(false);
+    expect(matchesAny(astroRedirectPattern('/old'), '/old/')).toBe(true);
+    expect(matchesAny(astroRedirectPattern('/blog/[slug]'), '/blog/hello/')).toBe(true);
+    expect(matchesAny(astroRedirectPattern('/blog/[slug]'), '/blog/a/b/')).toBe(false);
+    expect(matchesAny(astroRedirectPattern('/docs/[...rest]'), '/docs/a/b/c')).toBe(true);
+    expect(matchesAny(astroRedirectPattern('/docs/[...rest]'), '/docs')).toBe(true);
+    expect(matchesAny(astroRedirectPattern('/a.b'), '/aXb')).toBe(false);
   });
 });
 
 describe('redirect source complexity (SEC-7)', () => {
-  test('many one-segment params stay allowed; too many wildcards fail with a readable error', () => {
-    expect(matchesAny([astroRedirectPattern('/[a]/[b]/[c]/[d]/[e]')], '/1/2/3/4/5')).toBe(true);
-    expect(() => parseRedirectsFile('/*a*a*a /new 301')).toThrow(/\[astrosuite-seo\] The redirect source "\/\*a\*a\*a" in _redirects is too complex/);
+  test('many one-segment params stay allowed; too many wildcards are skipped with a readable warning', () => {
+    expect(matchesAny(astroRedirectPattern('/[a]/[b]/[c]/[d]/[e]'), '/1/2/3/4/5')).toBe(true);
+    const warnings: string[] = [];
+    expect(parseRedirectsFile('/*a*a*a /new 301\n/ok /new 301', (m) => warnings.push(m))).toHaveLength(1);
+    expect(warnings).toEqual(['[astrosuite-seo] Skipped _redirects redirect source "/*a*a*a": it is too complex to match safely (nested or too many wildcards), so it covers no old URL.']);
   });
 });
 
