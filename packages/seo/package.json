@@ -1,6 +1,6 @@
 {
   "name": "astrosuite-seo",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Build-time SEO checker for Astro: audits every built page, checks links, JSON-LD and old URLs, and reports to CI. Also writes robots.txt, the sitemap and llms.txt.",
   "type": "module",
   "license": "MIT",
