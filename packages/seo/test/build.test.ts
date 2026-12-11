@@ -60,6 +60,18 @@ describe('buildLlmsTxt', () => {
     expect(buildLlmsFullTxt({ name: 'S', url: 'https://x.test' }, [page], [])).toContain('\n## Hi\\](https://evil.test) - \\[x\n');
   });
 
+  test('percent-encodes parentheses and spaces in link URLs, so a path cannot end the link early', () => {
+    const page = parsePage('/a)b (c)/', html('<title>T</title>'));
+    expect(buildLlmsTxt({ name: 'S', url: 'https://x.test' }, [page], [])).toBe('# S\n\n## Pages\n\n- [T](https://x.test/a%29b%20%28c%29/)\n');
+    expect(buildLlmsFullTxt({ name: 'S', url: 'https://x.test' }, [page], [])).toContain('\nURL: https://x.test/a%29b%20%28c%29/\n');
+  });
+
+  test('keeps the site name and description on one line each (no injected headings or sections)', () => {
+    const site = { name: 'S\n## injected', description: 'line\n\n- [x](y)', url: 'https://x.test' };
+    expect(buildLlmsTxt(site, [], [])).toBe('# S ## injected\n\n> line - \\[x\\](y)\n\n## Pages\n\n');
+    expect(buildLlmsFullTxt(site, [], [])).toBe('# S ## injected\n\n> line - \\[x\\](y)\n');
+  });
+
   test('leaves out the summary line without a description', () => {
     expect(buildLlmsTxt({ name: 'Sway', url: 'https://x.test' }, [], [])).toBe('# Sway\n\n## Pages\n\n');
   });

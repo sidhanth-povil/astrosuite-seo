@@ -13,6 +13,8 @@ export interface LlmsSite {
 /** Path from the site root, base included: what robots.txt rules and URLs see. */
 const rootPath = (site: LlmsSite, p: Page): string => `${(site.base ?? '/').replace(/\/$/, '')}${p.path}`;
 const pageUrl = (site: LlmsSite, p: Page): string => new URL(rootPath(site, p), site.url).href;
+/** The page URL as written into the files: `(` and `)` percent-encoded too (URL already encodes spaces), so it cannot end a Markdown link early. */
+const linkUrl = (site: LlmsSite, p: Page): string => pageUrl(site, p).replace(/[()]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
 /**
  * Pages that llms.txt and llms-full.txt list: indexable, not under an `exclude` prefix (base-relative) and not blocked by
@@ -28,22 +30,22 @@ export function llmsPages(site: LlmsSite, pages: Page[], exclude: string[], disa
 const inline = (text: string): string => text.replace(/\s+/g, ' ').trim().replace(/[\\[\]]/g, '\\$&');
 const titleOf = (p: Page): string => inline(p.title ?? p.path);
 
-const header = (site: LlmsSite) => `# ${site.name}\n\n${site.description ? `> ${site.description}\n\n` : ''}`;
+/** The `# name` heading and the `> description` summary, each kept on one line. */
+const intro = (site: LlmsSite): string[] => [`# ${inline(site.name)}`, ...(site.description ? [`> ${inline(site.description)}`] : [])];
 
 /** llms.txt (https://llmstxt.org): site summary plus a link list of indexable pages. */
 export function buildLlmsTxt(site: LlmsSite, pages: Page[], exclude: string[], disallow: string[] = []): string {
   const lines = llmsPages(site, pages, exclude, disallow).map((p) => {
-    const link = `- [${titleOf(p)}](${pageUrl(site, p)})`;
+    const link = `- [${titleOf(p)}](${linkUrl(site, p)})`;
     return p.description ? `${link}: ${inline(p.description)}` : link;
   });
-  return `${header(site)}## Pages\n\n${lines.map((l) => `${l}\n`).join('')}`;
+  return `${[...intro(site), '## Pages'].join('\n\n')}\n\n${lines.map((l) => `${l}\n`).join('')}`;
 }
 
 /** llms-full.txt: the same pages as llms.txt, each with its main text inlined as plain text. */
 export function buildLlmsFullTxt(site: LlmsSite, pages: Page[], exclude: string[], disallow: string[] = []): string {
   const sections = llmsPages(site, pages, exclude, disallow).map((p) =>
-    [`## ${titleOf(p)}`, `URL: ${pageUrl(site, p)}`, ...(p.mainText ? [p.mainText] : [])].join('\n\n'),
+    [`## ${titleOf(p)}`, `URL: ${linkUrl(site, p)}`, ...(p.mainText ? [p.mainText] : [])].join('\n\n'),
   );
-  const summary = site.description ? [`> ${site.description}`] : [];
-  return `${[`# ${site.name}`, ...summary, ...sections].join('\n\n')}\n`;
+  return `${[...intro(site), ...sections].join('\n\n')}\n`;
 }
