@@ -92,7 +92,7 @@ export async function openBaseline(
 
   const known = await load(file, label);
   if (!known) {
-    logger.warn(`[astrosuite-seo] Baseline file ${label} not found, so every problem counts as new. Create it with: ${UPDATE_COMMAND}`);
+    logger.warn(`Baseline file ${label} not found, so every problem counts as new. Create it with: ${UPDATE_COMMAND}`);
     return OFF;
   }
   return {

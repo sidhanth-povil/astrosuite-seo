@@ -93,7 +93,7 @@ async function migrationGuard(
   if (total === 0) {
     // An empty list must not pass as "all covered": CI would go green having checked nothing.
     const where = typeof options.urls === 'string' ? options.urls : 'migration.urls';
-    logger.warn(`[astrosuite-seo] Migration guard found no old URLs in ${where}, so nothing was checked.`);
+    logger.warn(`Migration guard found no old URLs in ${where}, so nothing was checked.`);
     return { problems: [], failure: fails ? `Migration guard: no old URLs found in ${where}` : undefined };
   }
   if (!missing.length) logger.info(`Migration guard: all ${plural(total, 'old URL')} are covered.`);

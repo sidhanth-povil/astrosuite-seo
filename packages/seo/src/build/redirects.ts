@@ -60,7 +60,7 @@ type Warn = (message: string) => void;
  */
 function compile(source: string, regex: string, file: string, warn: Warn): RedirectRule[] {
   if (isTooComplex(regex)) {
-    warn(`[astrosuite-seo] Skipped ${file} redirect source "${source}": it ${TOO_COMPLEX}, so it covers no old URL.`);
+    warn(`Skipped ${file} redirect source "${source}": it ${TOO_COMPLEX}, so it covers no old URL.`);
     return [];
   }
   try {
@@ -174,7 +174,7 @@ function tryVercelPattern(source: string, host: string | undefined, warn: Warn):
   try {
     return vercelPattern(source, host, warn);
   } catch {
-    warn(`[astrosuite-seo] Skipped vercel.json redirect source "${source}": it could not be read, so it covers no old URL.`);
+    warn(`Skipped vercel.json redirect source "${source}": it could not be read, so it covers no old URL.`);
     return [];
   }
 }

@@ -73,7 +73,7 @@ export async function matchRules(rules: readonly RedirectRule[], inputs: string[
     from += await runBatch(patterns, inputs, budgetMs, (indexes) => indexes.forEach((i) => matched.add(i)));
     const slow = rules[from];
     if (!slow) break;
-    warn(`[astrosuite-seo] The redirect source "${slow.source}" in ${slow.file} took too long to match and was skipped, so it covers no old URL.`);
+    warn(`The redirect source "${slow.source}" in ${slow.file} took too long to match and was skipped, so it covers no old URL.`);
     from++;
   }
   return matched;

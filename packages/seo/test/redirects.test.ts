@@ -17,7 +17,7 @@ describe('redirect source complexity (SEC-7)', () => {
     expect(matchesAny(astroRedirectPattern('/[a]/[b]/[c]/[d]/[e]'), '/1/2/3/4/5')).toBe(true);
     const warnings: string[] = [];
     expect(parseRedirectsFile('/*a*a*a /new 301\n/ok /new 301', (m) => warnings.push(m))).toHaveLength(1);
-    expect(warnings).toEqual(['[astrosuite-seo] Skipped _redirects redirect source "/*a*a*a": it is too complex to match safely (nested or too many wildcards), so it covers no old URL.']);
+    expect(warnings).toEqual(['Skipped _redirects redirect source "/*a*a*a": it is too complex to match safely (nested or too many wildcards), so it covers no old URL.']);
   });
 });
 
@@ -111,7 +111,7 @@ describe('parseVercelJson', () => {
   test('a source that cannot be read is skipped with a warning, not a crash (MIG-V1)', () => {
     const warnings: string[] = [];
     const patterns = parseVercelJson(JSON.stringify({ redirects: [{ source: '/(a' }, { source: '/ok' }] }), (m) => warnings.push(m));
-    expect(warnings).toEqual([expect.stringMatching(/^\[astrosuite-seo\] Skipped vercel\.json redirect source "\/\(a"/)]);
+    expect(warnings).toEqual([expect.stringMatching(/^Skipped vercel\.json redirect source "\/\(a"/)]);
     expect(matchesAny(patterns, '/ok')).toBe(true);
     expect(matchesAny(patterns, '/(a')).toBe(false);
   });

@@ -235,7 +235,7 @@ describe('runBuildChecks with migration', () => {
     const empty = (urls: string[] | string, failOnMissing: boolean): SeoOptions => ({ ...options(failOnMissing), migration: { urls, failOnMissing } });
     const { lines, logger } = capture();
     await runBuildChecks(resolveConfig(empty([], false), {}, {}), pathToFileURL(`${dist}/`), '/', logger, project);
-    expect(lines).toEqual([expect.stringMatching(/^\[astrosuite-seo\] Migration guard found no old URLs/)]);
+    expect(lines).toEqual([expect.stringMatching(/^Migration guard found no old URLs/)]);
     await expect(runBuildChecks(resolveConfig(empty('empty.txt', true), {}, {}), pathToFileURL(`${dist}/`), '/', capture().logger, project)).rejects.toThrow(/no old URLs found in empty\.txt/);
   });
 
