@@ -83,6 +83,13 @@ describe('resolveConfig', () => {
     expect(robots({ disallow: ['/café/'], sitemap: 'sitemap-index.xml' })).not.toThrow();
   });
 
+  test('rejects robots values with a lone surrogate, which cannot be percent-encoded', () => {
+    const robots = (r: object) => () => resolveConfig({ site: { name: 'Example' }, robots: r }, astro, {});
+    expect(robots({ disallow: ['/\uD800'] })).toThrow(/\[astrosuite-seo\][\s\S]*robots\.disallow\.0: .*lone surrogate/);
+    expect(robots({ disallow: ['/a\uDC00b'] })).toThrow(/robots\.disallow\.0/);
+    expect(robots({ disallow: ['/😀/'] })).not.toThrow();
+  });
+
   test('migration is off by default and needs urls when on', () => {
     expect(resolveConfig({ site: { name: 'Example' } }, astro, {}).migration).toBe(false);
     expect(resolveConfig({ site: { name: 'Example' }, migration: { urls: 'old.txt' } }, astro, {}).migration).toEqual({ urls: 'old.txt', failOnMissing: false });

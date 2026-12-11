@@ -2,9 +2,11 @@ import { z } from 'astro/zod';
 import { isIndexable, type ContentSignal, type Env } from './robots';
 
 const path = z.string().startsWith('/', { message: 'Paths must start with /' });
-/** A robots.txt value: a line break in it would start a directive of its own. */
+/** A robots.txt value: a line break in it would start a directive of its own, and a lone surrogate cannot be percent-encoded. */
 const robotsValue = (schema: z.ZodString) =>
-  schema.regex(/^[^\x00-\x1F\x7F]*$/, { message: 'Must not contain line breaks or other control characters' });
+  schema
+    .regex(/^[^\x00-\x1F\x7F]*$/, { message: 'Must not contain line breaks or other control characters' })
+    .regex(/^\P{Cs}*$/u, { message: 'Must not contain a lone surrogate (half of an emoji or other astral character)' });
 
 const siteSchema = z.object({
   name: z.string().min(1).optional(),
