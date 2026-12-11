@@ -222,6 +222,8 @@ test('structured-data keys have no list positions, so editing a breadcrumb or FA
   const breadcrumbs = { '@type': 'BreadcrumbList', itemListElement: [crumb('A'), crumb('B'), crumb()] };
   const after = doc([breadcrumbs, faq([answered, answered, { '@type': 'Question', name: 'Q' }])]);
   expect(checkStructuredData(page('/', { jsonLd: [JSON.stringify(breadcrumbs)] })).map((i) => i.detail)).toEqual(['BreadcrumbList.itemListElement.name']);
+  const unnamed = faq([answered, { '@type': 'Question', acceptedAnswer: { text: 'A' } }]);
+  expect(checkStructuredData(page('/', { jsonLd: [JSON.stringify(unnamed)] })).map((i) => i.detail)).toEqual(['FAQPage.mainEntity.name']);
   expect(await baselineThenRebuild(before, after)).toEqual([]);
   // A second item missing its name is a true repeat, so it is still new (`#2`).
   const repeat = doc([{ '@type': 'BreadcrumbList', itemListElement: [crumb(), crumb()] }, faq([{ '@type': 'Question', name: 'Q' }])]);
