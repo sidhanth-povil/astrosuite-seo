@@ -39,7 +39,7 @@ jobs:
       pull-requests: write # open the Version Packages PR
       id-token: write # npm trusted publishing + provenance
     steps:
-      # changesets/action writes its own git credentials; don't leave a token in .git/config.
+      # changesets/action pushes through the GitHub API with its github-token; don't leave a token in .git/config.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -52,10 +52,12 @@ jobs:
       - run: npm install -g npm@11.19.0 # npm stage publish needs 11.15+
       - run: pnpm install --frozen-lockfile
       - name: Open release PR or stage the release on npm
-        uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1.9.0
+        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
-          publish: pnpm release
-          createGithubReleases: false
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          publish-script: pnpm release
+          # npm stage publish prints no "New tag" lines, so there is nothing to tag or release on GitHub.
+          create-github-releases: false
+          push-git-tags: false
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_CONFIG_PROVENANCE: true
