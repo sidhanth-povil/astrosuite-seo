@@ -1,7 +1,8 @@
 import { readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { build } from 'astro';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, test, vi } from 'vitest';
 import seo, { type SeoOptions } from '../src/index';
 
 type Opts = Omit<SeoOptions, 'site'>;
@@ -34,6 +35,11 @@ describe('astrosuite-seo integration', () => {
   afterEach(async () => {
     for (const fixture of ['basic', 'generated', 'injected']) {
       await rm(fileURLToPath(new URL(`./fixtures/${fixture}/.astro/`, import.meta.url)), { recursive: true, force: true });
+    }
+  });
+  afterAll(() => {
+    for (const fixture of ['basic', 'generated', 'injected', 'migration']) {
+      expect(existsSync(fileURLToPath(new URL(`./fixtures/${fixture}/.astro/`, import.meta.url))), `${fixture}/.astro left behind`).toBe(false);
     }
   });
 
