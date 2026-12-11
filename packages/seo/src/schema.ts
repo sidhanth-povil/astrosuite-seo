@@ -9,7 +9,7 @@ function node<T extends Record<string, unknown>>(type: string, fields: T): Thing
   return { '@context': CONTEXT, '@type': type, ...defined };
 }
 
-const iso = (d?: Date | string) => (d instanceof Date ? d.toISOString() : d);
+const iso = (d?: Date | string): string | undefined => (d instanceof Date ? d.toISOString() : d);
 
 export interface OrganizationInput {
   name: string;
@@ -18,9 +18,9 @@ export interface OrganizationInput {
   sameAs?: string[];
 }
 
-export const organization = ({ name, url, logo, sameAs }: OrganizationInput) => node('Organization', { name, url, logo, sameAs });
+export const organization = ({ name, url, logo, sameAs }: OrganizationInput): Thing => node('Organization', { name, url, logo, sameAs });
 
-export const website = ({ name, url }: { name: string; url?: string }) => node('WebSite', { name, url });
+export const website = ({ name, url }: { name: string; url?: string }): Thing => node('WebSite', { name, url });
 
 export interface Address {
   street?: string;
@@ -40,7 +40,7 @@ export interface LocalBusinessInput extends OrganizationInput {
   image?: string;
 }
 
-export function localBusiness({ type = 'LocalBusiness', address, ...rest }: LocalBusinessInput) {
+export function localBusiness({ type = 'LocalBusiness', address, ...rest }: LocalBusinessInput): Thing {
   return node(type, {
     ...rest,
     address: address && {
@@ -54,7 +54,7 @@ export function localBusiness({ type = 'LocalBusiness', address, ...rest }: Loca
   });
 }
 
-export const faqPage = (items: { question: string; answer: string }[]) =>
+export const faqPage = (items: { question: string; answer: string }[]): Thing =>
   node('FAQPage', {
     mainEntity: items.map(({ question, answer }) => ({ '@type': 'Question', name: question, acceptedAnswer: { '@type': 'Answer', text: answer } })),
   });
@@ -69,7 +69,7 @@ export interface ArticleInput {
   authors?: string[];
 }
 
-export const article = ({ datePublished, dateModified, authors, ...rest }: ArticleInput) =>
+export const article = ({ datePublished, dateModified, authors, ...rest }: ArticleInput): Thing =>
   node('Article', {
     ...rest,
     datePublished: iso(datePublished),
@@ -77,7 +77,7 @@ export const article = ({ datePublished, dateModified, authors, ...rest }: Artic
     author: authors?.map((name) => ({ '@type': 'Person', name })),
   });
 
-export const breadcrumbs = (items: { name: string; url: string }[]) =>
+export const breadcrumbs = (items: { name: string; url: string }[]): Thing =>
   node('BreadcrumbList', {
     itemListElement: items.map(({ name, url }, i) => ({ '@type': 'ListItem', position: i + 1, name, item: url })),
   });

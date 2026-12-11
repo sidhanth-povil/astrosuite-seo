@@ -1,52 +1,113 @@
 import type { Page } from './html';
+import { isStatusCodePage } from './links';
+import { checkStructuredData } from './structured-data';
+import { canonicalTargets, duplicates, orphanPages } from './site-rules';
+
+export type Rule =
+  | 'title-missing'
+  | 'title-long'
+  | 'description-missing'
+  | 'description-length'
+  | 'description-truncated'
+  | 'h1-missing'
+  | 'h1-multiple'
+  | 'lang-missing'
+  | 'img-alt-missing'
+  | 'img-alt-filename'
+  | 'thin-content'
+  | 'orphan-page'
+  | 'canonical-target'
+  | 'title-duplicate'
+  | 'description-duplicate'
+  | 'structured-data-invalid'
+  | 'structured-data-missing';
 
 export interface Issue {
   level: 'error' | 'warning';
+  /** Stable machine id of the check, e.g. `title-long`. */
+  rule: Rule;
   page: string;
   message: string;
+  /** Tells apart several issues of one rule on one page (stable across builds, no counts); unset for page-level rules. */
+  detail?: string;
+  /** For an issue that sums up several items (e.g. images): one baseline detail per item, used instead of `detail`. */
+  details?: readonly string[];
+}
+
+export interface AuditOptions {
+  /** Warn when a page has fewer visible words. `false` turns the check off. */
+  minWords: number | false;
+  /** Astro `base`, used to resolve links and canonicals. */
+  base?: string | undefined;
+  /** Astro `site` URL, used to tell same-site canonicals apart. */
+  site?: string | undefined;
 }
 
 const TITLE_MAX = 60;
 const DESCRIPTION_MIN = 50;
 const DESCRIPTION_MAX = 160;
+const TRUNCATED = /(?:\.\.\.|…|\[…\]|\[\.\.\.\])$/;
+const FILENAME_ALT = [
+  /\.(?:png|jpe?g|gif|webp|avif|svg|bmp|tiff?|heic|ico)$/i,
+  /^(?:IMG|DSC|DSCN|DSCF|PXL|DJI)[_-]?\d+/i,
+  /^(?:image|img|photo|picture|pic)[-_ ]?\d+$/i,
+  /^screen ?shot[\s_-]*\d/i,
+  /^(?:frame|group|rectangle|ellipse|layer|vector|component|instance)[\s_-]*\d+$/i,
+  /^untitled(?:[\s_-]*(?:design|\d+))?$/i,
+];
 
-function checkPage(p: Page): Issue[] {
+const isFilenameAlt = (alt: string) => FILENAME_ALT.some((re) => re.test(alt));
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+type Add = (level: Issue['level'], rule: Rule, message: string, details?: readonly string[]) => void;
+
+/** Rules about how a page shows up in search results: title length, description and word count. */
+function checkSearchContent(p: Page, options: AuditOptions, add: Add): void {
+  if (p.title && p.title.length > TITLE_MAX) add('warning', 'title-long', `Title is ${p.title.length} characters (keep under ${TITLE_MAX})`);
+  if (!p.description) add('error', 'description-missing', 'Missing meta description');
+  else {
+    const { length } = p.description;
+    if (length < DESCRIPTION_MIN || length > DESCRIPTION_MAX)
+      add('warning', 'description-length', `Description is ${length} characters (aim for ${DESCRIPTION_MIN}-${DESCRIPTION_MAX})`);
+    if (TRUNCATED.test(p.description)) add('warning', 'description-truncated', 'Description looks cut off (ends with an ellipsis)');
+  }
+  if (options.minWords !== false && p.wordCount < options.minWords)
+    add('warning', 'thin-content', `Only ${plural(p.wordCount, 'word')} of content (aim for at least ${options.minWords})`);
+}
+
+/** Error pages (404, 500) are never search results, so they only get the page-health rules. */
+function checkPage(p: Page, options: AuditOptions): Issue[] {
   const issues: Issue[] = [];
-  const add = (level: Issue['level'], message: string) => issues.push({ level, page: p.path, message });
+  const add: Add = (level, rule, message, details) =>
+    issues.push({ level, rule, page: p.path, message, ...(details === undefined ? {} : { details }) });
 
-  if (!p.title) add('error', 'Missing <title>');
-  else if (p.title.length > TITLE_MAX) add('warning', `Title is ${p.title.length} characters (keep under ${TITLE_MAX})`);
-
-  if (!p.description) add('error', 'Missing meta description');
-  else if (p.description.length < DESCRIPTION_MIN || p.description.length > DESCRIPTION_MAX)
-    add('warning', `Description is ${p.description.length} characters (aim for ${DESCRIPTION_MIN}-${DESCRIPTION_MAX})`);
-
-  if (p.h1Count === 0) add('warning', 'No <h1>');
-  if (p.h1Count > 1) add('warning', `${p.h1Count} <h1> elements (use one)`);
-  if (!p.lang) add('warning', 'Missing lang on <html>');
+  if (!p.title) add('error', 'title-missing', 'Missing <title>');
+  if (!isStatusCodePage(p.path)) checkSearchContent(p, options, add);
+  if (p.h1Count === 0) add('warning', 'h1-missing', 'No <h1>');
+  if (p.h1Count > 1) add('warning', 'h1-multiple', `${p.h1Count} <h1> elements (use one)`);
+  if (!p.lang) add('warning', 'lang-missing', 'Missing lang on <html>');
   if (p.imagesWithoutAlt.length) {
     const n = p.imagesWithoutAlt.length;
-    add('warning', `${n} image${n > 1 ? 's' : ''} without alt text: ${p.imagesWithoutAlt.slice(0, 3).join(', ')}`);
+    add('warning', 'img-alt-missing', `${plural(n, 'image')} without alt text: ${p.imagesWithoutAlt.slice(0, 3).join(', ')}`, p.imagesWithoutAlt);
+  }
+  const fileAlts = p.imageAlts.filter(isFilenameAlt);
+  if (fileAlts.length) {
+    const quoted = fileAlts.slice(0, 3).map((alt) => `"${alt}"`).join(', ');
+    add('warning', 'img-alt-filename', `${plural(fileAlts.length, 'image')} with a file or layer name as alt text: ${quoted}`, fileAlts);
   }
   return issues;
 }
 
-function duplicates(pages: Page[], field: 'title' | 'description', label: string): Issue[] {
-  const firstSeen = new Map<string, string>();
-  return pages.flatMap((p) => {
-    const value = p[field];
-    if (!value) return [];
-    const first = firstSeen.get(value);
-    if (!first) {
-      firstSeen.set(value, p.path);
-      return [];
-    }
-    return [{ level: 'warning' as const, page: p.path, message: `Same ${label} as ${first}` }];
-  });
-}
-
-/** SEO checks on indexable pages. */
-export function auditPages(pages: Page[]): Issue[] {
+/** SEO checks on indexable pages. `pages` is every built page, noindex ones included. */
+export function auditPages(pages: Page[], options: AuditOptions): Issue[] {
   const indexable = pages.filter((p) => !p.noindex);
-  return [...indexable.flatMap(checkPage), ...duplicates(indexable, 'title', 'title'), ...duplicates(indexable, 'description', 'description')];
+  const searchable = indexable.filter((p) => !isStatusCodePage(p.path));
+  const base = options.base ?? '/';
+  return [
+    ...indexable.flatMap((p) => [...checkPage(p, options), ...checkStructuredData(p)]),
+    ...orphanPages(pages, base, options.site),
+    ...canonicalTargets(pages, base, options.site),
+    ...duplicates(searchable, 'title', 'title-duplicate'),
+    ...duplicates(searchable, 'description', 'description-duplicate'),
+  ];
 }

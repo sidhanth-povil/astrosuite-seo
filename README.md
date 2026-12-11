@@ -29,35 +29,42 @@ AstroSuite SEO puts the setup behind **one config** and adds the part that's usu
 
 ## What a build looks like
 
-This is real output from a small site with three pages:
+This is real output from a small site with three pages, plus a list of the old site's URLs:
 
 ```text
 [astrosuite-seo] llms.txt written (3 pages).
+[astrosuite-seo] llms-full.txt written (3 pages, 0.2 KB).
 [WARN] [astrosuite-seo] Broken link on /: /pricing/
-[WARN] [astrosuite-seo] Error on /about/: Missing meta description
-[WARN] [astrosuite-seo] Warning on /about/: 1 image without alt text: /team.jpg
-[WARN] [astrosuite-seo] Warning on /blog/launch/: Description is 12 characters (aim for 50-160)
-[WARN] [astrosuite-seo] Warning on /blog/launch/: 2 <h1> elements (use one)
-[WARN] [astrosuite-seo] Warning on /blog/launch/: Same title as /
+[WARN] [astrosuite-seo] Error on /about/: Missing meta description [description-missing]
+[WARN] [astrosuite-seo] Warning on /about/: 1 image without alt text: /team.jpg [img-alt-missing]
+[WARN] [astrosuite-seo] Warning on /about/: Only 1 word of content (aim for at least 150) [thin-content]
+[WARN] [astrosuite-seo] Warning on /blog/launch/: Description is 12 characters (aim for 50-160) [description-length]
+[WARN] [astrosuite-seo] Warning on /blog/launch/: 2 <h1> elements (use one) [h1-multiple]
+[WARN] [astrosuite-seo] Warning on /blog/launch/: Same title as / [title-duplicate]
+[WARN] [astrosuite-seo] Old URL not covered: /services/ (no page and no redirect)
 [@astrojs/sitemap] `sitemap-index.xml` created at `dist`
 ```
 
-Six problems, each with the page it's on. Fix them, or set `failOnError: true` and the build refuses to ship them.
+(Shortened: the real run also flagged the home page as thin.) Every problem names its page and a rule id you can filter on. Fix them, or set `failOnError: true` and the build refuses to ship them. On an existing site with many issues, [baseline mode](#baseline-mode) fails only on new ones.
 
 ## What you get
 
 | | What it does | You configure |
 |---|---|---|
 | **Preview protection** | On Cloudflare Pages, Vercel and Netlify preview deploys, robots.txt blocks all crawlers and every page gets `noindex`. Production is untouched. | Nothing |
-| **robots.txt** | Allows crawling, links the sitemap, blocks paths you list. | Optional `disallow` |
-| **Sitemap** | `sitemap-index.xml` from the official `@astrojs/sitemap`, without your blocked paths. | Nothing |
-| **llms.txt** | A clean list of your pages with titles and descriptions for AI assistants ([llmstxt.org](https://llmstxt.org)). | Nothing |
+| **SEO audit** | 15 rules: titles, descriptions (including cut-off ones), `<h1>`, `lang`, image `alt` (including file names used as alt), thin pages, orphan pages, canonical targets, duplicates. | Optional `failOnError`, `minWords` |
+| **Structured data checks** | JSON-LD parsed and checked against Google's rich-result requirements. | Nothing |
 | **Broken-link check** | Every internal link checked against the built site. | Optional `failOnBroken` |
-| **SEO audit** | Missing or long titles, description length, `<h1>` count, `lang`, image `alt`, duplicate titles and descriptions. | Optional `failOnError` |
+| **Migration guard** | Old URLs from your previous site must keep a page or a redirect (`_redirects`, `vercel.json`, `netlify.toml`, Astro `redirects`). | Old sitemap or URL list |
+| **Baseline mode** | Adopt on a site with existing issues: only new problems fail the build. | `baseline: {}` |
+| **CI report** | GitHub annotations and a job summary on pull requests, or a JSON report for any CI. | Nothing on GitHub |
+| **robots.txt** | Links the sitemap, blocks paths you list, optional AI training opt-out and Content Signals. | Optional |
+| **Sitemap** | `sitemap-index.xml` from the official `@astrojs/sitemap`, without blocked or `noindex` pages. | Nothing |
+| **llms.txt + llms-full.txt** | Your pages for AI assistants ([llmstxt.org](https://llmstxt.org)): a list, and the full text in one file. | Nothing |
 | **`<SEO />` component** | Title, description, canonical, Open Graph and Twitter tags, with site-wide defaults. | Per page |
 | **`<JsonLd />` + schema builders** | Typed builders for Organization, WebSite, LocalBusiness, FAQPage, Article and Breadcrumbs, safely escaped. | Per page |
 
-Works with Astro 5 and later, tested on Node 22 and 24.
+Works with Astro 5, 6 and 7 on Node.js 22.12 or later.
 
 ## Quick start
 
@@ -169,11 +176,32 @@ On a preview, robots.txt becomes `Disallow: /` and `<SEO />` adds `noindex` to e
 
 ### robots.txt
 
+Allows everything and links the sitemap. On preview builds it disallows everything instead.
+
 ```js
-seo({ robots: { disallow: ['/admin/'] } })
+seo({ site, robots: { disallow: ['/admin/'] } })
 ```
 
-Allows everything else and links the sitemap. Disallowed paths are also left out of the sitemap.
+Disallowed paths and pages marked `noindex` are left out of the sitemap, `llms.txt` and `llms-full.txt` automatically. A page counts as `noindex` when a `robots`, `googlebot` or `bingbot` meta tag (in any letter case) says `noindex` or `none`. Your own `sitemap.filter` still runs on top.
+
+`disallow` paths are full paths from the site root, so they include your Astro `base` (`/blog/admin/`). They are matched the way crawlers match them: `*` matches anything (`/drafts/*`), a trailing `$` ends the match (`/*.pdf$`), and non-ASCII paths can be written plainly (`/café/`) or percent-encoded (`/caf%C3%A9/`).
+
+`sitemap` is the URL on the `Sitemap:` line (default `sitemap-index.xml`, the file `@astrojs/sitemap` writes). A relative value is resolved against your `site` and Astro `base`, so with `base: '/blog'` the line reads `https://example.com/blog/sitemap-index.xml`. Like `@astrojs/sitemap`, it takes the base from the domain of `site` and ignores any path in `site` itself: `site: 'https://example.com/sub'` with `base: '/blog'` also gives `https://example.com/blog/sitemap-index.xml`, so set the full path in `base`. A value starting with `/` is taken from the domain root, and a full URL is used as is.
+
+#### AI crawlers
+
+Tell AI systems how they may use your content with a [Content Signals](https://contentsignals.org) line. Only the keys you give are written, into the `User-agent: *` group:
+
+```js
+seo({ site, robots: { contentSignal: { search: true, aiInput: true, aiTrain: false } } })
+// Content-Signal: search=yes, ai-input=yes, ai-train=no
+```
+
+To keep your content out of AI training sets, set `blockAiTraining: true`. This adds a group that disallows `/` for crawlers that only collect training data:
+
+`GPTBot`, `ClaudeBot`, `anthropic-ai`, `Google-Extended`, `CCBot`, `Applebot-Extended`, `Bytespider`, `meta-externalagent`
+
+Search and answer bots such as `OAI-SearchBot`, `PerplexityBot` and `Claude-SearchBot` are not blocked, so your pages can still be found and cited in AI search. Both options are off by default, and preview builds keep disallowing everything for everyone.
 
 ### Sitemap
 
@@ -187,28 +215,145 @@ Don't add `@astrojs/sitemap` separately; AstroSuite SEO already includes it.
 
 ### llms.txt
 
-Lists every indexable page with its title and description, following [llmstxt.org](https://llmstxt.org). Leave sections out with `llms: { exclude: ['/drafts/'] }`.
+Lists every indexable page with its title and description (error pages such as `404` and `500` are left out, as in the sitemap), following [llmstxt.org](https://llmstxt.org). Exclude sections with `llms: { exclude: ['/drafts/'] }`. Unlike `robots.disallow`, `exclude` paths are plain prefixes relative to your Astro `base`: with `base: '/blog'`, `exclude: ['/drafts/']` leaves out `/blog/drafts/...`.
+
+It also writes `llms-full.txt`: the same pages, each as a `## Title` heading, its URL and the page's text, so an AI tool can read your whole site in one file. The text comes from `<main>` (everything in it except scripts and styles), or from `<body>` without scripts, styles, navigation, header and footer when there is no `<main>`. Turn it off with `llms: { full: false }`.
 
 ### Broken-link check
 
-After the build, every internal link (`<a href>`) is checked against the built files, including links to assets like PDFs. External links aren't fetched, so the check is fast and works offline.
+After the build, every internal link (`<a href>`) is checked against the built files. Image sources are not checked.
 
 ```js
-seo({ linkCheck: { failOnBroken: true, ignore: ['/api/'] } })
+seo({ site, linkCheck: { failOnBroken: true, ignore: ['/api/'] } })
 ```
+
+Broken links are warnings, or errors that fail the build with `failOnBroken: true`; their rule id in the baseline and CI report is `broken-link`. `ignore` entries are path prefixes relative to your Astro `base`, like `llms.exclude`: with `base: '/blog'`, `ignore: ['/api/']` skips links to `/blog/api/...`. Links to the sitemap files are never reported, because `@astrojs/sitemap` writes them after the check runs.
 
 ### SEO audit
 
-After the build, each indexable page is checked for:
+After the build, each indexable page is checked. Every finding has a stable rule id, shown in brackets in the build output so you can search for it or filter on it in CI.
 
-- **Errors:** missing `<title>`, missing meta description
-- **Warnings:** title over 60 characters, description outside 50-160 characters, no `<h1>` or several, missing `lang`, images without `alt`, titles or descriptions shared with another page
+| Rule | Level | Flags |
+|---|---|---|
+| `title-missing` | error | no `<title>` |
+| `title-long` | warning | title over 60 characters |
+| `description-missing` | error | no meta description |
+| `description-length` | warning | description outside 50-160 characters |
+| `description-truncated` | warning | description ends in `...`, `…` or `[…]` (a cut-off auto excerpt) |
+| `h1-missing`, `h1-multiple` | warning | no `<h1>`, or more than one |
+| `lang-missing` | warning | no `lang` on `<html>` |
+| `img-alt-missing` | warning | `<img>` without an `alt` attribute |
+| `img-alt-filename` | warning | alt text that is a file or design-tool layer name, like `IMG_1234`, `photo.jpg`, `Screenshot 2024...`, `Frame 12` or `Untitled`. Empty `alt=""` is fine for decorative images. |
+| `thin-content` | warning | fewer than `minWords` visible words (scripts, styles, `nav`, `header` and `footer` don't count) |
+| `orphan-page` | warning | no other page links here (never the home page, 404 or 500) |
+| `canonical-target` | warning | the canonical URL points to a page on this site that wasn't built, or is `noindex` |
+| `title-duplicate`, `description-duplicate` | warning | same title or description as another page |
+| `structured-data-invalid` | error | a `<script type="application/ld+json">` block that is not valid JSON |
+| `structured-data-missing` | warning | a JSON-LD entity missing a property Google needs for rich results (see below) |
 
-Pages marked `noindex` are skipped. Set `audit: { failOnError: true }` to fail the build on errors.
+Two more rule ids are used in the baseline file and the CI report (annotations, job summary and JSON): `broken-link` from the [broken-link check](#broken-link-check), and `migration-uncovered` from the [migration guard](#migration-guard), for an old URL with no page and no redirect. Both are warnings, or errors with `linkCheck.failOnBroken` or `migration.failOnMissing`.
+
+```js
+seo({ site, audit: { failOnError: true, minWords: 300 } })
+```
+
+`failOnError: true` fails the build on errors. `minWords` defaults to 150; set it to `false` to skip the thin-content check.
+
+Error pages (`404` and `500`, also under a locale such as `/fr/404/`) never appear in search results, so they skip `title-long`, the three `description-*` rules, `thin-content`, `orphan-page` and the duplicate checks. They still get the page-health rules: a missing title, headings, `lang`, image alt text and structured data.
+
+#### Structured data checks
+
+Every JSON-LD block is parsed, and each top-level entity (including arrays and `@graph`) is checked against Google's rich-result requirements. `@type` can be a string or an array; other types are ignored.
+
+| Type | Needs |
+|---|---|
+| `Organization` | `name`, `url` |
+| `LocalBusiness` and subtypes (`Restaurant`, `Dentist`, `Hotel`, any `...Business` or `...Store`) | `name`, `address` |
+| `Article`, `BlogPosting`, `NewsArticle` | `headline`; `image` and `datePublished` are recommended and warned about too |
+| `BreadcrumbList` | `itemListElement`, each with `position`, `name`, and an `item` URL (except the last) |
+| `FAQPage` | `mainEntity` questions, each with `name` and `acceptedAnswer.text` |
+| `Product` | `name`, plus one of `offers`, `review` or `aggregateRating` |
+| `Event` | `name`, `startDate`, `location` |
+
+The `astrosuite-seo/schema` builders pass these checks when you give them the fields above.
+
+### Migration guard
+
+Moving a site to Astro? List the old site's URLs and the build checks that each one still lands somewhere: a built page or file, or a redirect. Off by default.
+
+```js
+seo({ site, migration: { urls: 'old-sitemap.xml', failOnMissing: true } })
+```
+
+`urls` is either a list (`['/about', 'https://old.example.com/blog/hello/']`) or a file path relative to your project root:
+
+- a sitemap XML: every `<loc>` is read. In a sitemap index, children given as relative paths (`<loc>part-1.xml</loc>`, resolved next to the index file) are read too; remote children are never fetched from the network. Sitemap indexes list children as full URLs (`https://old.example.com/sitemap-0.xml`), so save each child next to the index under the same file name (`sitemap-0.xml`) and it is read from there; a remote child with no local copy is skipped with a warning.
+- a text file with one URL or path per line; lines starting with `#` are comments.
+
+For pages, only the path of each URL matters, and a trailing slash doesn't. An old path is covered when:
+
+- a built page or file exists for it (the same matching as the broken-link check, relative to your Astro `base`), or
+- a redirect matches it, from any of:
+  - `redirects` in `astro.config` (`[param]` and `[...rest]` segments work; relative to `base`),
+  - `public/_redirects` (Netlify and Cloudflare Pages: `*` splats and `:placeholder` segments; `4xx` rules don't count),
+  - `vercel.json` `redirects[].source` (`:param`, `:param*`, `:param+`, `:param?`, `:param(regex)` and `(regex)` groups, nested ones like `/((?!api/).*)` included; a source that can't be read is skipped with a warning),
+  - `netlify.toml` `[[redirects]]` `from = "..."`.
+
+A redirect for one host (an absolute `from` like `https://old.example.com/blog/*`, or a `vercel.json` `has` host condition) only covers old URLs listed with that host. A whole-domain move such as `https://www.example.com/* https://example.com/:splat` covers nothing by itself, because each path still needs a page on the new site. Redirect sources can be written percent-encoded (`/caf%C3%A9`) or not (`/café`).
+
+A redirect source can never hang the build. Matching runs in a worker thread, and a source that takes more than 250 ms to match all the old URLs is stopped and skipped with a warning: `The redirect source "..." in vercel.json took too long to match and was skipped, so it covers no old URL.` A source that is clearly too complex (a repeated group that itself repeats, like `(a+)+`, or more than two `*` / `.*`-style wildcards) is skipped with a warning before it runs, from any of the files above. A skipped source covers no old URL; the other sources still count.
+
+Each uncovered path is reported as `Old URL not covered: /x/ (no page and no redirect)`; when everything is covered you get a one-line summary. If no old URLs are found at all (an empty list or file, or a sitemap index whose children were all skipped), you get a warning that nothing was checked. `failOnMissing: true` fails the build instead of only warning, in both cases. Files are only read, never run: `vercel.json` is parsed as JSON, `netlify.toml` with a small line reader, and Astro redirects come from the resolved Astro config. The `urls` file must be inside your project root.
+
+### Baseline mode
+
+Adopting the checks on a site that already has many issues? Turn on baseline mode and the build fails only on problems that are **new**:
+
+```js
+seo({ baseline: {}, audit: { failOnError: true }, linkCheck: { failOnBroken: true } })
+```
+
+Create the baseline once, and commit it:
+
+```sh
+SEO_BASELINE=update astro build
+```
+
+This writes every current problem (audit issues including structured data, broken links, uncovered migration URLs) to `seo-baseline.json` in your project root (sorted, so diffs stay readable) and does not fail the build. Change the file with `baseline: { path: 'ci/seo-baseline.json' }`; the path is relative to the project root and must stay inside it, also through symlinks. A symlink at the file itself is followed only when its target is inside the root, even if that target does not exist yet, and the file is replaced through a temporary file and a rename, so it is never written through a symlink.
+
+On later builds, problems listed in the baseline are summarised in one line (`12 known issues from seo-baseline.json`) and never fail the build. New problems are reported as usual, and `failOnError`, `failOnBroken` and `failOnMissing` apply to them only. When baseline problems are gone you get `3 baseline issues fixed; update the baseline to lock them in`: run the update command again so they cannot come back unnoticed.
+
+The baseline file is only written with `SEO_BASELINE=update`. If it is missing you get a warning with that command; if it is not a valid baseline file the build stops with an error saying so. Each problem is stored as `<rule>|<page>|<detail>` (for example `broken-link|/blog/|/old-post/` or `title-long|/about/|`), so changing a count in a message, like a title's length, does not make it a new problem. Image alt problems get one entry per image (`img-alt-missing|/|hero.png`), invalid JSON-LD is keyed by its order among the page's invalid blocks (so editing a known broken block keeps it known), missing structured data by its type and property path without list positions (`structured-data-missing|/faq/|FAQPage.mainEntity.acceptedAnswer.text`, so adding or reordering breadcrumb items or FAQ questions keeps known ones known), and a broken canonical keeps its target. So a new image without alt text, or a canonical pointing somewhere else, is still new, while fixing one known image or adding a valid JSON-LD block does not make the others look new. When the same problem appears twice on a page (for example two events both missing `startDate`), the second is stored as `...#2`, so adding another copy is new too. Count-only rules such as `h1-multiple` stay one entry per page.
+
+### CI report
+
+On GitHub Actions the checks report straight into the pull request, with no setup: each **new** problem (known baseline problems are left out) becomes an annotation, `::error` for errors and for problems that fail the build, `::warning` otherwise, at most 50 plus one "...and N more" line. The job summary gets a short section with the totals (errors, warnings, broken links, uncovered old URLs, known from the baseline) and a table of up to 50 new problems. Page titles, links and messages come from your site's content, so they are escaped before they are printed (in the job summary table, `\`, `|`, `[` and `]` too, so they cannot break a column or add links and images), and line breaks in them are removed from the build log lines: content can never start a workflow command of its own.
+
+This turns on by itself when `GITHUB_ACTIONS` is `true`. Turn it on elsewhere with `report: { github: true }`, off with `report: { github: false }`, or turn the whole report off with `report: false`.
+
+For other CI systems, dashboards or scripts, write a JSON report:
+
+```js
+seo({ report: { json: 'seo-report.json' } })
+```
+
+The path is relative to the project root and must stay inside it, also through symlinks (the same rules as the baseline file). The file is written on every build, also when the build fails, and lists every problem, known ones included:
+
+```json
+{
+  "version": 1,
+  "totals": { "errors": 1, "warnings": 3, "brokenLinks": 1, "uncoveredUrls": 0, "known": 12 },
+  "problems": [
+    { "key": "broken-link|/blog/|/old-post/", "rule": "broken-link", "level": "warning", "page": "/blog/", "message": "Broken link: /old-post/", "known": false }
+  ]
+}
+```
+
+`totals` counts new problems, except `known`. `key` is the problem's baseline key; an issue that sums up several items (such as images without alt text) also has `keys`, one per item. `level` is `error` for a broken link or uncovered old URL when `failOnBroken` or `failOnMissing` is on. For an uncovered old URL, `page` is the old URL.
 
 ## Options
 
-Every option is optional. Pass `false` to turn a feature off.
+Every option is optional. Pass `false` to turn a feature off. Invalid options stop the build with a message naming the option.
 
 | Option | Default | |
 |---|---|---|
@@ -217,25 +362,20 @@ Every option is optional. Pass `false` to turn a feature off.
 | `site.locale` | `'en'` | |
 | `site.titleTemplate` | `'%s \| <name>'` | Must contain `%s` |
 | `indexable` | auto | `false` on host preview builds |
-| `robots` | on | `false` or `{ disallow, sitemap }` |
+| `robots` | on | `false` or `{ disallow, sitemap, contentSignal, blockAiTraining }` |
 | `sitemap` | on | `false` or `@astrojs/sitemap` options |
-| `llms` | on | `false` or `{ exclude }` |
+| `llms` | on, with `llms-full.txt` | `false` or `{ exclude, full }` |
 | `linkCheck` | on, warn only | `false` or `{ failOnBroken, ignore }` |
-| `audit` | on, warn only | `false` or `{ failOnError }` |
+| `audit` | on, warn only | `false` or `{ failOnError, minWords }` |
+| `migration` | off | `{ urls, failOnMissing }`: old URLs that must keep a page or a redirect |
+| `baseline` | off | `{}` or `{ path }`: fail only on problems not in the baseline file (`SEO_BASELINE=update` writes it) |
+| `report` | GitHub output on in GitHub Actions, no JSON | `false` or `{ github, json }`: annotations and job summary, and a JSON report path |
 
-Invalid options stop the build with a message naming the option, e.g. `site.titleTemplate: titleTemplate must contain %s`.
+Works with Astro 5, 6 and 7, on Node.js 22.12 or later.
 
 ## Roadmap
 
-AstroSuite SEO aims to be the SEO check that runs on every Astro build and pull request. Next up:
-
-- **Baseline mode:** adopt it on an existing site with many issues and fail only on new ones.
-- **Pull request reports:** results as GitHub annotations and a job summary.
-- **Migration guard:** moving from WordPress or another CMS? Give it your old sitemap and the build fails if an old URL has neither a page nor a redirect.
-- **Deeper checks:** cut-off descriptions, file names used as alt text, thin pages, orphan pages, canonical and sitemap conflicts, rich-result requirements for structured data.
-- **AI readiness:** `llms-full.txt` and robots.txt rules for AI crawlers.
-
-Ideas and bug reports are welcome in [issues](https://github.com/sidhanth-povil/astrosuite-seo/issues).
+AstroSuite SEO aims to be the SEO check that runs on every Astro build and pull request. Ideas and bug reports are welcome in [issues](https://github.com/sidhanth-povil/astrosuite-seo/issues).
 
 ## Develop
 

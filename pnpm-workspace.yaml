@@ -6,3 +6,7 @@ packages:
 allowBuilds:
   esbuild: true
   sharp: true
+
+# css-what <8.1 has selector-parser advisories (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942 and one more); only fixed selectors reach it here.
+overrides:
+  css-what@<8.1.0: ^8.1.0

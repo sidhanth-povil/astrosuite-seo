@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { buildRobotsTxt, isIndexable } from '../src/robots';
+import { buildRobotsTxt, isDisallowedPath, isIndexable } from '../src/robots';
 
 describe('isIndexable', () => {
   test('is indexable when no host preview env is set', () => {
@@ -42,11 +42,99 @@ describe('buildRobotsTxt', () => {
     expect(txt).toContain('Disallow: /admin/\nDisallow: /styleguide/\n');
   });
 
+  test('links the sitemap under the Astro base, where @astrojs/sitemap writes it (STR-6)', () => {
+    const line = (base: string, sitemap?: string) =>
+      buildRobotsTxt({ site: 'https://example.com', base, indexable: true, ...(sitemap ? { sitemap } : {}) }).split('\n').find((l) => l.startsWith('Sitemap:'));
+    expect(line('/blog')).toBe('Sitemap: https://example.com/blog/sitemap-index.xml');
+    expect(line('/blog/')).toBe('Sitemap: https://example.com/blog/sitemap-index.xml');
+    expect(line('/')).toBe('Sitemap: https://example.com/sitemap-index.xml');
+    expect(line('/blog', 'maps/custom.xml')).toBe('Sitemap: https://example.com/blog/maps/custom.xml');
+    expect(line('/blog', '/root-sitemap.xml')).toBe('Sitemap: https://example.com/root-sitemap.xml');
+    expect(line('/blog', 'https://cdn.example.com/s.xml')).toBe('Sitemap: https://cdn.example.com/s.xml');
+  });
+
+  test('with a path in site, links the sitemap at the base from the site origin, like @astrojs/sitemap (STR-6)', () => {
+    const line = (base: string) => buildRobotsTxt({ site: 'https://example.com/sub', base, indexable: true }).split('\n').find((l) => l.startsWith('Sitemap:'));
+    expect(line('/blog')).toBe('Sitemap: https://example.com/blog/sitemap-index.xml');
+    expect(line('/')).toBe('Sitemap: https://example.com/sitemap-index.xml');
+    expect(line('//evil.test')).toBe('Sitemap: https://example.com/evil.test/sitemap-index.xml');
+  });
+
   test('omits the sitemap line when there is no site URL', () => {
     expect(buildRobotsTxt({ indexable: true })).not.toContain('Sitemap:');
   });
 
   test('does not double the slash when site ends with one', () => {
     expect(buildRobotsTxt({ site: 'https://example.com/', indexable: true })).toContain('Sitemap: https://example.com/sitemap-index.xml');
+  });
+
+  test('emits a Content-Signal line in the * group with only the keys given', () => {
+    const txt = buildRobotsTxt({ indexable: true, contentSignal: { search: true, aiInput: true, aiTrain: false } });
+    expect(txt).toBe('User-agent: *\nContent-Signal: search=yes, ai-input=yes, ai-train=no\nAllow: /\n');
+    expect(buildRobotsTxt({ indexable: true, contentSignal: { aiTrain: false } })).toContain('Content-Signal: ai-train=no\n');
+  });
+
+  test('emits no Content-Signal line for an empty signal object', () => {
+    expect(buildRobotsTxt({ indexable: true, contentSignal: {} })).not.toContain('Content-Signal');
+  });
+
+  test('blockAiTraining disallows training-only crawlers but not search and answer bots', () => {
+    const txt = buildRobotsTxt({ site: 'https://example.com', indexable: true, disallow: ['/admin/'], blockAiTraining: true });
+    const bots = ['GPTBot', 'ClaudeBot', 'anthropic-ai', 'Google-Extended', 'CCBot', 'Applebot-Extended', 'Bytespider', 'meta-externalagent'];
+    expect(txt).toBe(
+      'User-agent: *\nAllow: /\nDisallow: /admin/\n\n' +
+        bots.map((b) => `User-agent: ${b}\n`).join('') +
+        'Disallow: /\n\nSitemap: https://example.com/sitemap-index.xml\n',
+    );
+    for (const bot of ['OAI-SearchBot', 'PerplexityBot', 'Claude-SearchBot']) expect(txt).not.toContain(bot);
+  });
+
+  test('preview builds still block everyone, ignoring the AI options', () => {
+    const txt = buildRobotsTxt({ indexable: false, blockAiTraining: true, contentSignal: { search: true } });
+    expect(txt).toBe('User-agent: *\nDisallow: /\n');
+  });
+});
+
+describe('isDisallowedPath', () => {
+  test('matches a plain prefix', () => {
+    expect(isDisallowedPath('/admin/users/', ['/admin/'])).toBe(true);
+    expect(isDisallowedPath('/administrator/', ['/admin/'])).toBe(false);
+  });
+
+  test('reads * and a trailing $ the way crawlers do (SEC-AI-2)', () => {
+    expect(isDisallowedPath('/drafts/a/', ['/drafts/*'])).toBe(true);
+    expect(isDisallowedPath('/a/b.pdf', ['/*.pdf$'])).toBe(true);
+    expect(isDisallowedPath('/a/b.pdf/x', ['/*.pdf$'])).toBe(false);
+    expect(isDisallowedPath('/a.b/', ['/a*b/'])).toBe(true);
+    expect(isDisallowedPath('/axb/', ['/a.b/'])).toBe(false);
+  });
+
+  test('matches many-wildcard rules in linear time, with no regex backtracking (SEC-7)', () => {
+    const start = performance.now();
+    expect(isDisallowedPath(`/${'a'.repeat(5000)}`, ['/a*a*a*a*a*a*a*b', '/a*a*a*b$'])).toBe(false);
+    expect(performance.now() - start).toBeLessThan(200);
+  });
+
+  test('wildcard matching agrees with the crawler regex reading of * and $ (SEC-7)', () => {
+    const reference = (path: string, rule: string) => {
+      const anchored = rule.endsWith('$');
+      const body = (anchored ? rule.slice(0, -1) : rule).split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*');
+      return new RegExp(`^${body}${anchored ? '$' : ''}`).test(path);
+    };
+    let seed = 7;
+    const pick = (chars: string, max: number) =>
+      Array.from({ length: (seed = (seed * 48271) % 2147483647) % max }, () => chars[(seed = (seed * 48271) % 2147483647) % chars.length]).join('');
+    for (let n = 0; n < 3000; n++) {
+      const rule = `/${pick('ab*$', 6)}${n % 2 ? '$' : ''}`;
+      const path = `/${pick('ab$', 7)}`;
+      expect(isDisallowedPath(path, [rule]), `${rule} on ${path}`).toBe(reference(path, rule));
+    }
+  });
+
+  test('matches non-ASCII rules in encoded or plain form against the encoded path (AIR-R1)', () => {
+    expect(isDisallowedPath('/caf%C3%A9/x/', ['/caf%C3%A9/'])).toBe(true);
+    expect(isDisallowedPath('/caf%C3%A9/x/', ['/caf%c3%a9/'])).toBe(true);
+    expect(isDisallowedPath('/caf%C3%A9/x/', ['/café/'])).toBe(true);
+    expect(isDisallowedPath('/cafe/', ['/café/'])).toBe(false);
   });
 });

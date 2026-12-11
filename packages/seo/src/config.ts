@@ -1,7 +1,12 @@
 import { z } from 'astro/zod';
-import { isIndexable, type Env } from './robots';
+import { isIndexable, type ContentSignal, type Env } from './robots';
 
 const path = z.string().startsWith('/', { message: 'Paths must start with /' });
+/** A robots.txt value: a line break in it would start a directive of its own, and a lone surrogate cannot be percent-encoded. */
+const robotsValue = (schema: z.ZodString) =>
+  schema
+    .regex(/^[^\x00-\x1F\x7F]*$/, { message: 'Must not contain line breaks or other control characters' })
+    .regex(/^\P{Cs}*$/u, { message: 'Must not contain a lone surrogate (half of an emoji or other astral character)' });
 
 const siteSchema = z.object({
   name: z.string().min(1).optional(),
@@ -22,58 +27,114 @@ export const optionsSchema = z.object({
   site: z.preprocess((v) => v ?? {}, siteSchema),
   /** Force indexing on or off. Default: off on host preview builds, on otherwise. */
   indexable: z.boolean().optional(),
-  robots: feature(z.object({ disallow: z.array(path).default([]), sitemap: z.string().default('sitemap-index.xml') })),
+  robots: feature(
+    z.object({
+      disallow: z.array(robotsValue(path)).default([]),
+      sitemap: robotsValue(z.string()).default('sitemap-index.xml'),
+      contentSignal: z.object({ search: z.boolean(), aiInput: z.boolean(), aiTrain: z.boolean() }).partial().strict().optional(),
+      blockAiTraining: z.boolean().default(false),
+    }),
+  ),
   /** Options passed through to @astrojs/sitemap. */
   sitemap: feature(z.record(z.string(), z.unknown())),
-  llms: feature(z.object({ exclude: z.array(path).default([]) })),
+  llms: feature(z.object({ exclude: z.array(path).default([]), full: z.boolean().default(true) })),
   linkCheck: feature(z.object({ failOnBroken: z.boolean().default(false), ignore: z.array(z.string()).default([]) })),
-  audit: feature(z.object({ failOnError: z.boolean().default(false) })),
+  audit: feature(
+    z.object({
+      failOnError: z.boolean().default(false),
+      minWords: z.union([z.number().int().positive(), off]).default(150),
+    }),
+  ),
+  /** Off unless set: there is no sensible default list of old URLs. */
+  migration: z
+    .union([off, z.object({ urls: z.union([z.array(z.string()), z.string().min(1)]), failOnMissing: z.boolean().default(false) })])
+    .default(false),
+  /** Off unless set: `{}` compares against seo-baseline.json in the project root. */
+  baseline: z.union([off, z.object({ path: z.string().min(1).default('seo-baseline.json') })]).default(false),
+  /** CI report: `github` defaults to on inside GitHub Actions; `json` (a path from the project root) defaults to off. */
+  report: feature(z.object({ json: z.union([off, z.string().min(1)]).default(false), github: z.boolean().optional() })),
 });
 
 /** Options for the astrosuite-seo integration. Every feature is on by default; pass `false` to turn one off. */
 export interface SeoOptions {
   site?: {
     /** Default: the hostname of `site` in astro.config. */
-    name?: string;
-    description?: string;
+    name?: string | undefined;
+    description?: string | undefined;
     /** Default social share image, absolute URL or path from the site root. */
-    image?: string;
+    image?: string | undefined;
     /** Default: `en`. */
-    locale?: string;
+    locale?: string | undefined;
     /** `%s` is replaced with the page title. Default: `%s | <name>`. */
-    titleTemplate?: string;
+    titleTemplate?: string | undefined;
     /** Twitter/X handle, e.g. `@astrodotbuild`. */
-    twitter?: string;
-  };
+    twitter?: string | undefined;
+  } | undefined;
   /** Force indexing on or off. Default: off on Cloudflare Pages, Vercel and Netlify preview builds, on otherwise. */
-  indexable?: boolean;
-  robots?: false | { disallow?: string[]; sitemap?: string };
+  indexable?: boolean | undefined;
+  /**
+   * `contentSignal` adds a contentsignals.org `Content-Signal` line, e.g. `{ search: true, aiTrain: false }`.
+   * `blockAiTraining` disallows training-only AI crawlers (default `false`); search and answer bots stay allowed.
+   */
+  robots?: false | { disallow?: string[] | undefined; sitemap?: string | undefined; contentSignal?: ContentSignal | undefined; blockAiTraining?: boolean | undefined } | undefined;
   /** Options passed through to @astrojs/sitemap. */
-  sitemap?: false | Record<string, unknown>;
-  llms?: false | { exclude?: string[] };
-  linkCheck?: false | { failOnBroken?: boolean; ignore?: string[] };
-  audit?: false | { failOnError?: boolean };
+  sitemap?: false | Record<string, unknown> | undefined;
+  /** `full`: also write llms-full.txt with the text of every listed page (default `true`). */
+  llms?: false | { exclude?: string[] | undefined; full?: boolean | undefined } | undefined;
+  /** `ignore`: path prefixes relative to the Astro `base` (e.g. `/api/`) whose links are never reported. */
+  linkCheck?: false | { failOnBroken?: boolean | undefined; ignore?: string[] | undefined } | undefined;
+  /** `minWords`: warn on pages with fewer visible words (default 150, `false` turns it off). */
+  audit?: false | { failOnError?: boolean | undefined; minWords?: number | false | undefined } | undefined;
+  /**
+   * Migration guard (off by default): checks that every old URL still has a page or a redirect after the build.
+   * `urls` is a list of old URLs/paths, or a sitemap XML or text file path relative to the project root.
+   */
+  migration?: false | { urls: string[] | string; failOnMissing?: boolean | undefined } | undefined;
+  /**
+   * Baseline mode (off by default): problems listed in the baseline file are "known" and never fail the build,
+   * so only new problems are reported and fail. `path` is relative to the project root (default `seo-baseline.json`).
+   * Create or refresh the file by building with `SEO_BASELINE=update`.
+   */
+  baseline?: false | { path?: string | undefined } | undefined;
+  /**
+   * CI report of the problems found. `github`: print GitHub annotations for new problems and add a table to the
+   * job summary (default: on when `GITHUB_ACTIONS` is `true`). `json`: also write a machine-readable report to this
+   * path, relative to the project root (default `false`).
+   */
+  report?: false | { json?: string | false | undefined; github?: boolean | undefined } | undefined;
 }
 type Parsed = z.output<typeof optionsSchema>;
 
-export interface ResolvedConfig extends Omit<Parsed, 'site' | 'indexable'> {
-  url?: string;
+export interface ResolvedConfig extends Omit<Parsed, 'site' | 'indexable' | 'baseline' | 'report'> {
+  url?: string | undefined;
+  /** Astro `base`, e.g. `/blog`; `/` without one. */
+  base: string;
+  /** `update` is true when the build runs with `SEO_BASELINE=update`. */
+  baseline: false | { path: string; update: boolean };
+  report: false | { json: string | false; github: boolean };
   indexable: boolean;
   site: Parsed['site'] & { name: string; titleTemplate: string };
 }
 
-export function resolveConfig(options: SeoOptions = {}, astro: { site?: string }, env: Env): ResolvedConfig {
+export function resolveConfig(
+  options: SeoOptions = {},
+  astro: { site?: string | undefined; base?: string | undefined },
+  env: Env,
+): ResolvedConfig {
   const result = optionsSchema.safeParse(options);
   if (!result.success) {
     const issues = result.error.issues.map((i) => `  - ${i.path.join('.') || '(root)'}: ${i.message}`).join('\n');
     throw new Error(`[astrosuite-seo] Invalid options:\n${issues}`);
   }
-  const { site, indexable, ...features } = result.data;
+  const { site, indexable, baseline, report, ...features } = result.data;
   const name = site.name ?? (astro.site ? new URL(astro.site).hostname : undefined);
   if (!name) throw new Error('[astrosuite-seo] Set `site.name` in the integration options, or `site` in astro.config.');
   return {
     ...features,
+    baseline: baseline === false ? false : { ...baseline, update: env.SEO_BASELINE === 'update' },
+    report: report === false ? false : { json: report.json, github: report.github ?? env.GITHUB_ACTIONS === 'true' },
     url: astro.site,
+    base: astro.base ?? '/',
     indexable: indexable ?? isIndexable(env),
     site: { ...site, name, titleTemplate: site.titleTemplate ?? `%s | ${name}` },
   };

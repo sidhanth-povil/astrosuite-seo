@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
-import { auditPages } from '../src/build/audit';
+import { auditPages as audit, type AuditOptions } from '../src/build/audit';
 import { parsePage, type Page } from '../src/build/html';
 import { findBrokenLinks } from '../src/build/links';
-import { buildLlmsTxt } from '../src/build/llms';
+import { buildLlmsFullTxt, buildLlmsTxt } from '../src/build/llms';
 
 const html = (head: string, body = '<h1>Hi</h1>') => `<!doctype html><html lang="en"><head>${head}</head><body>${body}</body></html>`;
 const good = html('<title>About our band in Chicago</title><meta name="description" content="Live wedding and corporate event band based in Chicago, playing across the Midwest since 2012."><link rel="canonical" href="https://x.test/about/">');
@@ -15,8 +15,23 @@ describe('parsePage', () => {
     ));
     expect(p).toMatchObject({
       path: '/about/', title: 'About', description: 'Desc', canonical: 'https://x.test/about/', lang: 'en', noindex: true, h1Count: 1,
-      links: ['/faq/', 'https://other.test/', '#top', 'mailto:a@b.c'], imagesWithoutAlt: ['/b.png'],
+      links: ['/faq/', 'https://other.test/', '#top', 'mailto:a@b.c'], imagesWithoutAlt: ['/b.png'], imageAlts: ['A'], wordCount: 5, jsonLd: [],
     });
+  });
+
+  test('robots "none" means noindex, and meta names match in any case (SEC-4)', () => {
+    const noindex = (head: string) => parsePage('/x/', html(head)).noindex;
+    expect(noindex('<meta name="robots" content="none">')).toBe(true);
+    expect(noindex('<meta name="robots" content="NONE">')).toBe(true);
+    expect(noindex('<meta name="Robots" content="noindex">')).toBe(true);
+    expect(noindex('<meta name="ROBOTS" content="nofollow, noindex">')).toBe(true);
+    expect(noindex('<meta name="googlebot" content="noindex">')).toBe(true);
+    expect(noindex('<meta name="robots" content="index, follow"><meta name="bingbot" content="none">')).toBe(true);
+    expect(noindex('<meta name="robots" content="noindex nofollow">')).toBe(true);
+    expect(noindex('<meta name="robots" content="index, follow">')).toBe(false);
+    expect(noindex('<meta name="robots" content="nonesuch, noindexing">')).toBe(false);
+    expect(noindex('<meta name="description" content="noindex">')).toBe(false);
+    expect(parsePage('/x/', html('<meta name="Description" content="Desc">')).description).toBe('Desc');
   });
 
   test('handles a page with no head tags', () => {
@@ -37,8 +52,123 @@ describe('buildLlmsTxt', () => {
     expect(txt).toBe('# Sway\n\n> Chicago live band.\n\n## Pages\n\n- [Home](https://x.test/): Welcome.\n- [FAQ](https://x.test/faq/)\n');
   });
 
+  test('keeps titles and descriptions on one line and escapes link-text brackets (SEC-5, LLMS-E2E-1)', () => {
+    const page = { ...parsePage('/', html('')), title: 'Hi](https://evil.test)\n- [x', description: 'Line one\n## Two [a](b) \\' };
+    expect(buildLlmsTxt({ name: 'S', url: 'https://x.test' }, [page], [])).toBe(
+      '# S\n\n## Pages\n\n- [Hi\\](https://evil.test) - \\[x](https://x.test/): Line one ## Two \\[a\\](b) \\\\\n',
+    );
+    expect(buildLlmsFullTxt({ name: 'S', url: 'https://x.test' }, [page], [])).toContain('\n## Hi\\](https://evil.test) - \\[x\n');
+  });
+
+  test('percent-encodes parentheses and spaces in link URLs, so a path cannot end the link early', () => {
+    const page = parsePage('/a)b (c)/', html('<title>T</title>'));
+    expect(buildLlmsTxt({ name: 'S', url: 'https://x.test' }, [page], [])).toBe('# S\n\n## Pages\n\n- [T](https://x.test/a%29b%20%28c%29/)\n');
+    expect(buildLlmsFullTxt({ name: 'S', url: 'https://x.test' }, [page], [])).toContain('\nURL: https://x.test/a%29b%20%28c%29/\n');
+  });
+
+  test('keeps the site name and description on one line each (no injected headings or sections)', () => {
+    const site = { name: 'S\n## injected', description: 'line\n\n- [x](y)', url: 'https://x.test' };
+    expect(buildLlmsTxt(site, [], [])).toBe('# S ## injected\n\n> line - \\[x\\](y)\n\n## Pages\n\n');
+    expect(buildLlmsFullTxt(site, [], [])).toBe('# S ## injected\n\n> line - \\[x\\](y)\n');
+  });
+
   test('leaves out the summary line without a description', () => {
     expect(buildLlmsTxt({ name: 'Sway', url: 'https://x.test' }, [], [])).toBe('# Sway\n\n## Pages\n\n');
+  });
+});
+
+describe('parsePage mainText', () => {
+  test('prefers <main> and collapses whitespace', () => {
+    const p = parsePage('/', html('', '<header>Menu</header><main><h1>Hello</h1>\n  <p>Some   <b>bold</b>\ttext.</p><script>x()</script></main><footer>(c)</footer>'));
+    expect(p.mainText).toBe('Hello Some bold text.');
+  });
+
+  test('falls back to <body> without script, style, nav, header and footer', () => {
+    const body = '<nav>Nav</nav><header>Top</header><style>p{}</style><h1>Title</h1><p>Body text</p><script>y()</script><footer>Foot</footer>';
+    expect(parsePage('/', html('<title>T</title>', body)).mainText).toBe('Title Body text');
+  });
+
+  test('reads only <main> when there is one, leaving out content around it (TG-AI1)', () => {
+    expect(parsePage('/', html('', '<aside>Sidebar</aside><main><p>Core</p></main><div>Banner</div>')).mainText).toBe('Core');
+  });
+
+  test('keeps header, footer and nav inside <main> (AIR-2)', () => {
+    const body = '<main><article><header><h1>Big Title</h1><p>By Jane</p></header><p>Text.</p><footer>Sources</footer></article></main>';
+    expect(parsePage('/', html('', body)).mainText).toBe('Big Title By Jane Text. Sources');
+  });
+});
+
+describe('buildLlmsFullTxt', () => {
+  const pages: Page[] = [
+    parsePage('/', html('<title>Home</title>', '<main><h1>Welcome</h1><p>We play  live.</p></main>')),
+    parsePage('/faq/', html('', '<h1>FAQ</h1>')),
+    parsePage('/secret/', html('<title>Secret</title><meta name="robots" content="noindex">', '<p>hidden</p>')),
+    parsePage('/drafts/x/', html('<title>Draft</title>', '<p>draft</p>')),
+  ];
+
+  test('writes each indexable, non-excluded page as a heading, URL and plain text', () => {
+    const txt = buildLlmsFullTxt({ name: 'Sway', description: 'Chicago live band.', url: 'https://x.test' }, pages, ['/drafts/']);
+    expect(txt).toBe(
+      '# Sway\n\n> Chicago live band.\n\n' +
+        '## Home\n\nURL: https://x.test/\n\nWelcome We play live.\n\n' +
+        '## /faq/\n\nURL: https://x.test/faq/\n\nFAQ\n',
+    );
+  });
+
+  test('collapses a multi-line <title> into a one-line heading (TG-AI3)', () => {
+    const page = parsePage('/', html('<title>Line one\n  line two</title>', '<p>x</p>'));
+    expect(buildLlmsFullTxt({ name: 'S', url: 'https://x.test' }, [page], [])).toContain('\n## Line one line two\n');
+  });
+
+  test('prefixes URLs with the Astro base (AIR-1)', () => {
+    const site = { name: 'S', url: 'https://x.test', base: '/blog/' };
+    const page = parsePage('/faq/', html('<title>FAQ</title>', '<p>x</p>'));
+    expect(buildLlmsFullTxt(site, [page], [])).toContain('URL: https://x.test/blog/faq/\n');
+    expect(buildLlmsTxt(site, [page], [])).toContain('- [FAQ](https://x.test/blog/faq/)');
+  });
+
+  test('leaves out robots.txt-disallowed pages, matched with the base like robots.txt (SEC-AI-1)', () => {
+    const site = { name: 'S', url: 'https://x.test', base: '/blog' };
+    const ps = [parsePage('/drafts/secret/', html('<title>Draft</title>', '<main>Unreleased pricing</main>')), parsePage('/faq/', html('<title>FAQ</title>'))];
+    const full = buildLlmsFullTxt(site, ps, [], ['/blog/drafts/']);
+    expect(full).not.toContain('Unreleased');
+    expect(full).toContain('## FAQ');
+    expect(buildLlmsTxt(site, ps, [], ['/blog/drafts/'])).not.toContain('drafts');
+  });
+
+  test('leaves out pages matched by wildcard or percent-encoded disallow rules (SEC-AI-2, AIR-R1)', () => {
+    const site = { name: 'S', url: 'https://x.test' };
+    const ps = [
+      parsePage('/drafts/a/', html('<title>A</title>', '<main>Secret A</main>')),
+      parsePage('/café/secret/', html('<title>C</title>', '<main>Secret C</main>')),
+      parsePage('/faq/', html('<title>FAQ</title>')),
+    ];
+    const full = buildLlmsFullTxt(site, ps, [], ['/drafts/*', '/caf%C3%A9/']);
+    expect(full).not.toContain('Secret');
+    expect(full).toContain('## FAQ');
+    expect(buildLlmsFullTxt(site, ps, [], ['/café/'])).not.toContain('Secret C');
+  });
+
+  test('matches llms.exclude without the Astro base (TG-V4)', () => {
+    const site = { name: 'S', url: 'https://x.test', base: '/blog' };
+    const ps = [parsePage('/drafts/x/', html('<title>Draft</title>', '<main>Draft text</main>'))];
+    expect(buildLlmsFullTxt(site, ps, ['/drafts/'])).not.toContain('Draft');
+    expect(buildLlmsTxt(site, ps, ['/drafts/'])).not.toContain('Draft');
+  });
+
+  test('leaves out 404 and 500 error pages, like @astrojs/sitemap (AIR-404)', () => {
+    const site = { name: 'S', url: 'https://x.test' };
+    const ps = ['/404.html', '/500.html', '/fr/404/', '/500/', '/faq/'].map((path) =>
+      parsePage(path, html(`<title>T ${path}</title>`, '<main>Page not found</main>')),
+    );
+    const txt = buildLlmsTxt(site, ps, []);
+    expect(txt).toContain('https://x.test/faq/');
+    expect(txt).not.toMatch(/404|500/);
+    expect(buildLlmsFullTxt(site, ps.slice(0, 4), [])).not.toContain('Page not found');
+  });
+
+  test('is just the header when there are no pages', () => {
+    expect(buildLlmsFullTxt({ name: 'Sway', url: 'https://x.test' }, [], [])).toBe('# Sway\n');
   });
 });
 
@@ -63,23 +193,33 @@ describe('findBrokenLinks', () => {
     expect(findBrokenLinks([page(['https://a.test/x', 'mailto:a@b.c', 'tel:1', '#top', '/api/book'])], files, ['/api/'])).toEqual([]);
   });
 
+  test('ignore entries are prefixes relative to the Astro base (STR-5)', () => {
+    expect(findBrokenLinks([page(['/blog/api/book', '/blog/apix'])], files, ['/api/'], '/blog')).toEqual([{ page: '/p/', href: '/blog/apix' }]);
+    expect(findBrokenLinks([page(['/blog/api/book'])], files, ['/blog/api/'], '/blog')).toEqual([{ page: '/p/', href: '/blog/api/book' }]);
+  });
+
   test('treats paths under a site base correctly', () => {
     expect(findBrokenLinks([page(['/blog/faq/'])], files, [], '/blog')).toEqual([]);
   });
 });
 
 describe('auditPages', () => {
-  test('a well-formed page has no issues', () => {
-    expect(auditPages([parsePage('/about/', good)])).toEqual([]);
+  const auditPages = (pages: Page[], o: Partial<AuditOptions> = {}) => audit(pages, { minWords: false, base: '/', ...o });
+
+  test('a well-formed, linked page with enough words has no issues', () => {
+    const body = `<h1>Hi</h1><p>${'word '.repeat(150)}</p>`;
+    const about = parsePage('/about/', html('<title>About our band in Chicago</title><meta name="description" content="Live wedding and corporate event band based in Chicago, playing across the Midwest since 2012."><link rel="canonical" href="https://x.test/about/">', body));
+    const home = parsePage('/', html('<title>Home of our band in Chicago</title><meta name="description" content="The home page of a live wedding and corporate event band based in Chicago, Illinois.">', `${body}<a href="/about/">About</a>`));
+    expect(auditPages([home, about], { minWords: 150, site: 'https://x.test' })).toEqual([]);
   });
 
   test('flags missing title, description, h1 and lang as errors or warnings', () => {
     const issues = auditPages([parsePage('/x/', '<html><head></head><body></body></html>')]);
     expect(issues).toEqual(expect.arrayContaining([
-      { level: 'error', page: '/x/', message: 'Missing <title>' },
-      { level: 'error', page: '/x/', message: 'Missing meta description' },
-      { level: 'warning', page: '/x/', message: 'No <h1>' },
-      { level: 'warning', page: '/x/', message: 'Missing lang on <html>' },
+      { level: 'error', rule: 'title-missing', page: '/x/', message: 'Missing <title>' },
+      { level: 'error', rule: 'description-missing', page: '/x/', message: 'Missing meta description' },
+      { level: 'warning', rule: 'h1-missing', page: '/x/', message: 'No <h1>' },
+      { level: 'warning', rule: 'lang-missing', page: '/x/', message: 'Missing lang on <html>' },
     ]));
   });
 
@@ -100,8 +240,8 @@ describe('auditPages', () => {
   test('flags duplicate titles and descriptions across pages', () => {
     const issues = auditPages([parsePage('/a/', good), parsePage('/b/', good)]);
     expect(issues).toEqual(expect.arrayContaining([
-      { level: 'warning', page: '/b/', message: 'Same title as /a/' },
-      { level: 'warning', page: '/b/', message: 'Same description as /a/' },
+      { level: 'warning', rule: 'title-duplicate', page: '/b/', message: 'Same title as /a/' },
+      { level: 'warning', rule: 'description-duplicate', page: '/b/', message: 'Same description as /a/' },
     ]));
   });
 

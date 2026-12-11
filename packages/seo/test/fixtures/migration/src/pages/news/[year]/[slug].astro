@@ -1,0 +1,7 @@
+---
+export function getStaticPaths() {
+  return [{ params: { year: '2019', slug: 'hello' } }];
+}
+const { year, slug } = Astro.params;
+---
+<html lang="en"><head><title>{slug} ({year})</title></head><body><h1>{slug}</h1><a href="/">Home</a></body></html>

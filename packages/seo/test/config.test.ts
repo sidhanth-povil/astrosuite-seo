@@ -14,8 +14,14 @@ describe('resolveConfig', () => {
       sitemap: {},
       llms: {},
       linkCheck: { failOnBroken: false },
-      audit: { failOnError: false },
+      audit: { failOnError: false, minWords: 150 },
     });
+  });
+
+  test('audit.minWords accepts a number or false', () => {
+    expect(resolveConfig({ site: { name: 'Example' }, audit: { minWords: 300 } }, astro, {}).audit).toMatchObject({ minWords: 300 });
+    expect(resolveConfig({ site: { name: 'Example' }, audit: { minWords: false } }, astro, {}).audit).toMatchObject({ minWords: false });
+    expect(() => resolveConfig({ site: { name: 'Example' }, audit: { minWords: -1 } }, astro, {})).toThrow(/audit\.minWords/);
   });
 
   test('turns preview builds into noindex', () => {
@@ -29,6 +35,22 @@ describe('resolveConfig', () => {
   test('false turns a feature off', () => {
     const cfg = resolveConfig({ site: { name: 'Example' }, robots: false, sitemap: false, llms: false, linkCheck: false, audit: false }, astro, {});
     expect(cfg).toMatchObject({ robots: false, sitemap: false, llms: false, linkCheck: false, audit: false });
+  });
+
+  test('defaults the AI options: llms-full.txt on, AI training crawlers allowed', () => {
+    const cfg = resolveConfig({ site: { name: 'Example' } }, astro, {});
+    expect(cfg.llms).toMatchObject({ full: true });
+    expect(cfg.robots).toMatchObject({ blockAiTraining: false });
+    expect(cfg.robots === false ? null : cfg.robots.contentSignal).toBeUndefined();
+  });
+
+  test('accepts robots.contentSignal and rejects unknown signal keys', () => {
+    const cfg = resolveConfig({ site: { name: 'Example' }, robots: { contentSignal: { search: true, aiTrain: false } } }, astro, {});
+    expect(cfg.robots).toMatchObject({ contentSignal: { search: true, aiTrain: false } });
+    const typo = { site: { name: 'Example' }, robots: { contentSignal: { ai_train: false } } } as never;
+    expect(() => resolveConfig(typo, astro, {})).toThrow(/robots\.contentSignal/);
+    // ponytail: zod 4 reports type errors inside a feature() union only as "robots: Invalid input".
+    expect(() => resolveConfig({ site: { name: 'Example' }, robots: { contentSignal: { search: 'yes' } } } as never, astro, {})).toThrow(/robots/);
   });
 
   test('works without an Astro site URL', () => {
@@ -51,5 +73,28 @@ describe('resolveConfig', () => {
 
   test('rejects disallow paths that do not start with /', () => {
     expect(() => resolveConfig({ site: { name: 'Example' }, robots: { disallow: ['admin'] } }, astro, {})).toThrow(/start with \//);
+  });
+
+  test('rejects robots values with line breaks or other control characters (SEC-6)', () => {
+    const robots = (r: object) => () => resolveConfig({ site: { name: 'Example' }, robots: r }, astro, {});
+    expect(robots({ disallow: ['/a\nUser-agent: evil'] })).toThrow(/\[astrosuite-seo\][\s\S]*robots\.disallow\.0: .*control characters/);
+    expect(robots({ disallow: ['/a\tb'] })).toThrow(/robots\.disallow\.0/);
+    expect(robots({ sitemap: 'sitemap.xml\r\nDisallow: /' })).toThrow(/robots\.sitemap: .*control characters/);
+    expect(robots({ disallow: ['/café/'], sitemap: 'sitemap-index.xml' })).not.toThrow();
+  });
+
+  test('rejects robots values with a lone surrogate, which cannot be percent-encoded', () => {
+    const robots = (r: object) => () => resolveConfig({ site: { name: 'Example' }, robots: r }, astro, {});
+    expect(robots({ disallow: ['/\uD800'] })).toThrow(/\[astrosuite-seo\][\s\S]*robots\.disallow\.0: .*lone surrogate/);
+    expect(robots({ disallow: ['/a\uDC00b'] })).toThrow(/robots\.disallow\.0/);
+    expect(robots({ disallow: ['/😀/'] })).not.toThrow();
+  });
+
+  test('migration is off by default and needs urls when on', () => {
+    expect(resolveConfig({ site: { name: 'Example' } }, astro, {}).migration).toBe(false);
+    expect(resolveConfig({ site: { name: 'Example' }, migration: { urls: 'old.txt' } }, astro, {}).migration).toEqual({ urls: 'old.txt', failOnMissing: false });
+    expect(resolveConfig({ site: { name: 'Example' }, migration: { urls: ['/a'], failOnMissing: true } }, astro, {}).migration).toEqual({ urls: ['/a'], failOnMissing: true });
+    expect(() => resolveConfig({ site: { name: 'Example' }, migration: {} as never }, astro, {})).toThrow(/migration/);
+    expect(() => resolveConfig({ site: { name: 'Example' }, migration: { urls: '' } }, astro, {})).toThrow(/migration/);
   });
 });
