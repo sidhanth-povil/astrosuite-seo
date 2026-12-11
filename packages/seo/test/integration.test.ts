@@ -49,6 +49,17 @@ describe('astrosuite-seo integration', () => {
     await expect(readFile(`${outDir('robots-base')}sitemap-index.xml`, 'utf8')).resolves.toContain('https://example.com/blog/sitemap-0.xml');
   }, 60_000);
 
+  test('robots.txt links the sitemap where @astrojs/sitemap puts it when site has a path (STR-6)', async () => {
+    for (const [name, base] of [['robots-site-path-base', '/blog'], ['robots-site-path', '/']] as const) {
+      await build({ root, base, outDir: outDir(name), site: 'https://example.com/sub', logLevel: 'error', integrations: [seo({ site: { name: 'F' }, indexable: true, audit: false, linkCheck: false })] });
+      const index = await readFile(`${outDir(name)}sitemap-index.xml`, 'utf8');
+      const child = /<loc>([^<]+sitemap-0\.xml)<\/loc>/.exec(index)?.[1];
+      expect(child).toBeDefined();
+      const robots = await readFile(`${outDir(name)}robots.txt`, 'utf8');
+      expect(robots).toContain(`Sitemap: ${new URL('sitemap-index.xml', child).href}\n`);
+    }
+  }, 60_000);
+
   test('writes a blocking robots.txt when not indexable', async () => {
     const read = await buildFixture('preview', { indexable: false });
     expect(await read('robots.txt')).toBe('User-agent: *\nDisallow: /\n');

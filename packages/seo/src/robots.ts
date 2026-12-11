@@ -93,9 +93,13 @@ function contentSignalLine(signal: ContentSignal = {}): string[] {
 
 const asDir = (path: string): string => (path.endsWith('/') ? path : `${path}/`);
 
-/** `sitemap` resolved like a link on the home page: relative to the site URL plus base, a full URL or `/path` as is. */
+/**
+ * `sitemap` resolved like a link on the home page, a full URL or `/path` as is. The home page is where
+ * @astrojs/sitemap puts the site: `base` from the site's origin (`new URL(base, site)`), so a path in `site` is dropped.
+ * Leading slashes are collapsed so a `//host` base cannot change the host.
+ */
 const sitemapUrl = (sitemap: string, site: string, base: string): string =>
-  new URL(sitemap, new URL(asDir(base).replace(/^\/+/, ''), asDir(site))).href;
+  new URL(sitemap, new URL(`/${asDir(base).replace(/^\/+/, '')}`, site)).href;
 
 export function buildRobotsTxt(options: RobotsOptions): string {
   const { site, base = '/', indexable, disallow = [], sitemap = 'sitemap-index.xml', contentSignal, blockAiTraining = false } = options;

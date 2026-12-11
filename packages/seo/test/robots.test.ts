@@ -53,6 +53,13 @@ describe('buildRobotsTxt', () => {
     expect(line('/blog', 'https://cdn.example.com/s.xml')).toBe('Sitemap: https://cdn.example.com/s.xml');
   });
 
+  test('with a path in site, links the sitemap at the base from the site origin, like @astrojs/sitemap (STR-6)', () => {
+    const line = (base: string) => buildRobotsTxt({ site: 'https://example.com/sub', base, indexable: true }).split('\n').find((l) => l.startsWith('Sitemap:'));
+    expect(line('/blog')).toBe('Sitemap: https://example.com/blog/sitemap-index.xml');
+    expect(line('/')).toBe('Sitemap: https://example.com/sitemap-index.xml');
+    expect(line('//evil.test')).toBe('Sitemap: https://example.com/evil.test/sitemap-index.xml');
+  });
+
   test('omits the sitemap line when there is no site URL', () => {
     expect(buildRobotsTxt({ indexable: true })).not.toContain('Sitemap:');
   });
