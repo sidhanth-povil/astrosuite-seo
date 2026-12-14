@@ -1,7 +1,21 @@
-# Keeps the commit-SHA pins of GitHub Actions current.
+# Keeps the commit-SHA pins of GitHub Actions and the pnpm dependencies current.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+
+  # Covers every workspace package through the root pnpm-lock.yaml.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # Wait a week before proposing a new release, so a hijacked version is usually caught and pulled first.
+    # Security updates ignore this delay.
+    cooldown:
+      default-days: 7
+    groups:
+      # One PR for all minor and patch bumps; major bumps still get their own PR.
+      minor-and-patch:
+        update-types: [minor, patch]
