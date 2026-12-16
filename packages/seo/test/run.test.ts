@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -115,4 +115,37 @@ test('broken anchors and missing images are reported with their own rule ids, an
   expect((await run({})).warn).toEqual(['Broken anchor on /: #b (no element with that id)', 'Missing image on /: /gone.png']);
   expect((await run({ anchors: false, images: false })).warn).toEqual([]);
   expect((await run({ failOnBroken: true })).result).toMatch(/2 broken link\(s\)/);
+});
+
+const html = (body: string) => `<html lang="en"><head><title>Home</title></head><body><main>${body}</main></body></html>`;
+const collect = () => {
+  const info: string[] = [];
+  const warn: string[] = [];
+  const logger = { info: (m: string) => info.push(m), warn: (m: string) => warn.push(m), error: () => {} } as unknown as AstroIntegrationLogger;
+  return { info, warn, logger };
+};
+
+test('keeps an llms.txt the site already built and says so', async () => {
+  dir = await mkdtemp(join(tmpdir(), 'astrosuite-seo-'));
+  await writeFile(join(dir, 'index.html'), html('Hello'));
+  await writeFile(join(dir, 'llms.txt'), '# mine');
+  const { info, warn, logger } = collect();
+  const config = resolveConfig({ site: { name: 'S' }, linkCheck: false, audit: false }, { site: 'https://x.test' }, {});
+  await runBuildChecks(config, pathToFileURL(`${dir}/`), '/', logger);
+  expect(await readFile(join(dir, 'llms.txt'), 'utf8')).toBe('# mine');
+  expect(warn).toContainEqual(expect.stringContaining('llms.txt already exists'));
+  expect(info).toContainEqual(expect.stringMatching(/^llms-full\.txt written/));
+});
+
+test('a link that a host redirect file covers is not a broken link', async () => {
+  dir = await mkdtemp(join(tmpdir(), 'astrosuite-seo-'));
+  const out = join(dir, 'dist');
+  await mkdir(join(dir, 'public'));
+  await mkdir(out);
+  await writeFile(join(out, 'index.html'), html('<a href="/old">old</a> <a href="/blog/x/">splat</a> <a href="/gone">gone</a>'));
+  await writeFile(join(dir, 'public', '_redirects'), '/old /new 301\n/blog/* /news/:splat 301\n');
+  const { warn, logger } = collect();
+  const config = resolveConfig({ site: { name: 'S' }, llms: false, audit: false, sitemap: false, report: false }, { site: 'https://x.test' }, {});
+  await runBuildChecks(config, pathToFileURL(`${out}/`), '/', logger, { root: dir, publicDir: join(dir, 'public'), redirects: [] });
+  expect(warn.filter((m) => m.startsWith('Broken link'))).toEqual(['Broken link on /: /gone']);
 });
