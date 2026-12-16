@@ -54,7 +54,7 @@ This is real output from a small site with three pages, plus a list of the old s
 | **Preview protection** | On Cloudflare Pages, Vercel, Netlify, Render and AWS Amplify preview deploys, robots.txt blocks all crawlers and every page gets `noindex`. Production is untouched. | Nothing |
 | **SEO audit** | 24 rules: titles, descriptions (including cut-off ones), `<h1>`, `lang`, viewport, canonical, social image, image `alt` (including file names used as alt), thin pages, orphan pages, links to redirects, duplicates. Each rule can be turned off or made an error. | Optional `failOnError`, `rules`, `ignore`, thresholds |
 | **Structured data checks** | JSON-LD parsed and checked against Google's rich-result requirements. | Nothing |
-| **Broken-link check** | Every internal link checked against the built site. | Optional `failOnBroken` |
+| **Broken-link check** | Every internal link, `#anchor` and image checked against the built site. | Optional `failOnBroken` |
 | **Migration guard** | Old URLs from your previous site must keep a page or a redirect (`_redirects`, `vercel.json`, `netlify.toml`, Astro `redirects`). | Old sitemap or URL list |
 | **Baseline mode** | Adopt on a site with existing issues: only new problems fail the build. | `baseline: {}` |
 | **CI report** | GitHub annotations and a job summary on pull requests, or a JSON report for any CI. | Nothing on GitHub |
@@ -225,7 +225,10 @@ It also writes `llms-full.txt`: the same pages, each as a `## Title` heading, it
 
 ### Broken-link check
 
-After the build, every internal link (`<a href>`) is checked against the built files. Image sources are not checked.
+After the build, every internal link (`<a href>`) is checked against the built files. Two more checks run with it:
+
+- **Anchors** (`broken-anchor`): a link with a `#fragment` needs an element with that `id` (or an `<a name>`) on the page it points at. `#`, `#top`, text fragments (`#:~:text=`) and client-router hashes (`#/settings`) are skipped, and so are links to pages rendered on demand. Turn it off with `anchors: false`, for example when ids are added by JavaScript.
+- **Images** (`broken-image`): an internal `<img src>` needs a built file. External images, `data:` URLs and `srcset` are not checked. Turn it off with `images: false`.
 
 On sites with an adapter, a link to a page or endpoint that is rendered on demand (`prerender = false`) or to an Astro redirect is fine too: it is matched against the route's pattern, so `/shop/hat` passes when `src/pages/shop/[slug].astro` exists. With an Astro `base` such as `/blog`, only links under `/blog/` are checked. A link that leaves the base (`/pricing/`) goes to another site on the same domain, so nothing in this build can tell whether it works.
 
@@ -233,7 +236,7 @@ On sites with an adapter, a link to a page or endpoint that is rendered on deman
 seo({ site, linkCheck: { failOnBroken: true, ignore: ['/api/'] } })
 ```
 
-Broken links are warnings, or errors that fail the build with `failOnBroken: true`; their rule id in the baseline and CI report is `broken-link`. `ignore` entries are path prefixes relative to your Astro `base`, like `llms.exclude`: with `base: '/blog'`, `ignore: ['/api/']` skips links to `/blog/api/...`. Links to the sitemap files are never reported, because `@astrojs/sitemap` writes them after the check runs.
+Broken links, anchors and images are warnings, or errors that fail the build with `failOnBroken: true`; their rule ids in the baseline and CI report are `broken-link`, `broken-anchor` and `broken-image`. `ignore` entries are path prefixes relative to your Astro `base`, like `llms.exclude`: with `base: '/blog'`, `ignore: ['/api/']` skips links to `/blog/api/...`. Links to the sitemap files are never reported, because `@astrojs/sitemap` writes them after the check runs.
 
 ### SEO audit
 
@@ -263,7 +266,7 @@ After the build, each indexable page is checked. Every finding has a stable rule
 | `structured-data-invalid` | error | a `<script type="application/ld+json">` block that is not valid JSON |
 | `structured-data-missing` | warning | a JSON-LD entity missing a property Google needs for rich results (see below) |
 
-Two more rule ids are used in the baseline file and the CI report (annotations, job summary and JSON): `broken-link` from the [broken-link check](#broken-link-check), and `migration-uncovered` from the [migration guard](#migration-guard), for an old URL with no page and no redirect. Both are warnings, or errors with `linkCheck.failOnBroken` or `migration.failOnMissing`.
+More rule ids are used in the baseline file and the CI report (annotations, job summary and JSON): `broken-link`, `broken-anchor` and `broken-image` from the [broken-link check](#broken-link-check), and `migration-uncovered` from the [migration guard](#migration-guard), for an old URL with no page and no redirect. Both are warnings, or errors with `linkCheck.failOnBroken` or `migration.failOnMissing`.
 
 ```js
 seo({ site, audit: { failOnError: true, minWords: 300 } })
@@ -398,7 +401,7 @@ Every option is optional. Pass `false` to turn a feature off. Invalid options st
 | `robots` | on | `false` or `{ disallow, sitemap, contentSignal, blockAiTraining }` |
 | `sitemap` | on | `false` or `@astrojs/sitemap` options |
 | `llms` | on, with `llms-full.txt` | `false` or `{ exclude, full }` |
-| `linkCheck` | on, warn only | `false` or `{ failOnBroken, ignore }` |
+| `linkCheck` | on, warn only | `false` or `{ failOnBroken, ignore, anchors, images }` |
 | `audit` | on, warn only | `false` or `{ failOnError, minWords, titleMax, descriptionMin, descriptionMax, rules, ignore }` |
 | `migration` | off | `{ urls, failOnMissing }`: old URLs that must keep a page or a redirect |
 | `baseline` | off | `{}` or `{ path }`: fail only on problems not in the baseline file (`SEO_BASELINE=update` writes it) |

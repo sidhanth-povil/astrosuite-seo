@@ -71,3 +71,44 @@ export function findBrokenLinks(pages: Page[], files: Set<string>, ignore: strin
       .map(({ href }) => ({ page: page.path, href })),
   );
 }
+
+/** Internal `<img src>` that point at no built file. `srcset` is not read. */
+export function findBrokenImages(pages: Page[], files: Set<string>, ignore: string[], base = '/', routes: readonly RegExp[] = []): BrokenLink[] {
+  return pages.flatMap((page) =>
+    page.images
+      .map((href) => ({ href, path: resolveHref(href, page.path, base) }))
+      .filter(({ path }) => path !== undefined && !ignore.some((p) => path.startsWith(p)) && !fileExists(files, path, routes))
+      .map(({ href }) => ({ page: page.path, href })),
+  );
+}
+
+// `#top` and an empty fragment scroll to the top without an element; `#:~:text=` is a text fragment;
+// `#/route` and `#!/route` belong to a client-side router.
+const NOT_AN_ID = /^(?:$|top$|:~:|[/!])/i;
+
+function decodeFragment(fragment: string): string {
+  try {
+    return decodeURIComponent(fragment);
+  } catch {
+    return fragment;
+  }
+}
+
+/**
+ * Links whose `#fragment` matches no `id` (or `<a name>`) on the page they point at. Only links to built HTML pages
+ * are checked: a missing page is a broken link already, and a page rendered on demand cannot be read here.
+ */
+export function findBrokenAnchors(pages: Page[], base = '/'): BrokenLink[] {
+  const idsOf = new Map(pages.map((p) => [pageKey(p.path), new Set(p.ids)]));
+  return pages.flatMap((page) =>
+    page.links.flatMap((href) => {
+      const hash = href.indexOf('#');
+      if (hash === -1) return [];
+      const fragment = decodeFragment(href.slice(hash + 1));
+      if (NOT_AN_ID.test(fragment)) return [];
+      const path = hash === 0 ? page.path : resolveHref(href, page.path, base);
+      const ids = path === undefined ? undefined : idsOf.get(pageKey(path));
+      return ids && !ids.has(fragment) ? [{ page: page.path, href }] : [];
+    }),
+  );
+}

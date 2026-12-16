@@ -6,7 +6,7 @@ import type { ResolvedConfig } from '../config';
 import { auditPages } from './audit';
 import { openBaseline } from './baseline';
 import { parsePage, type Page } from './html';
-import { findBrokenLinks } from './links';
+import { findBrokenAnchors, findBrokenImages, findBrokenLinks } from './links';
 import { buildLlmsFullTxt, buildLlmsTxt, llmsPages, type LlmsSite } from './llms';
 import { checkMigration, type MigrationOptions, type MigrationProject } from './migration';
 import {
@@ -122,9 +122,15 @@ async function collectProblems(
   if (config.linkCheck !== false) {
     // @astrojs/sitemap writes its files after this hook runs.
     const generated = config.sitemap !== false && config.url ? ['/sitemap-'] : [];
-    const broken = findBrokenLinks(pages, files, [...config.linkCheck.ignore, ...generated], base, project?.routes);
-    if (!broken.length) logger.info('No broken internal links.');
-    problems.push(...brokenLinkProblems(broken, config.linkCheck.failOnBroken));
+    const { failOnBroken, anchors, images } = config.linkCheck;
+    const ignore = [...config.linkCheck.ignore, ...generated];
+    const found = [
+      ...brokenLinkProblems(findBrokenLinks(pages, files, ignore, base, project?.routes), failOnBroken),
+      ...(anchors ? brokenLinkProblems(findBrokenAnchors(pages, base), failOnBroken, 'broken-anchor') : []),
+      ...(images ? brokenLinkProblems(findBrokenImages(pages, files, ignore, base, project?.routes), failOnBroken, 'broken-image') : []),
+    ];
+    if (!found.length) logger.info('No broken internal links.');
+    problems.push(...found);
   }
   if (config.audit !== false) {
     const issues = auditPages(pages, { ...config.audit, base, site: config.url });

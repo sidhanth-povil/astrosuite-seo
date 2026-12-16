@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { auditPages as audit, type AuditOptions } from '../src/build/audit';
 import { parsePage, type Page } from '../src/build/html';
-import { findBrokenLinks, onDemandRoutes } from '../src/build/links';
+import { findBrokenAnchors, findBrokenImages, findBrokenLinks, onDemandRoutes } from '../src/build/links';
 import { buildLlmsFullTxt, buildLlmsTxt } from '../src/build/llms';
 
 const html = (head: string, body = '<h1>Hi</h1>') => `<!doctype html><html lang="en"><head>${head}</head><body>${body}</body></html>`;
@@ -214,6 +214,42 @@ describe('findBrokenLinks', () => {
   test('a link to an on-demand route is not broken', () => {
     const routes = [/^\/api\/book\/?$/, /^\/shop\/([^/]+?)$/];
     expect(findBrokenLinks([page(['/api/book', '/shop/hat', '/shop/hat/', '/shop/'])], files, [], '/', routes)).toEqual([{ page: '/p/', href: '/shop/' }]);
+  });
+});
+
+describe('findBrokenAnchors', () => {
+  const faq = parsePage('/faq/', '<body><h2 id="pricing">Pricing</h2><a name="old-name"></a><h2 id="café">Café</h2></body>');
+  const from = (links: string[], path = '/p/') => ({ ...parsePage(path, '<body><h2 id="here">Here</h2></body>'), links });
+
+  test('reports a fragment with no matching id on the target page', () => {
+    expect(findBrokenAnchors([faq, from(['/faq/#pricing', '/faq#old-name', '/faq/#caf%C3%A9', '/faq/#nope', '#here', '#gone', '../faq/#missing'])])).toEqual([
+      { page: '/p/', href: '/faq/#nope' },
+      { page: '/p/', href: '#gone' },
+      { page: '/p/', href: '../faq/#missing' },
+    ]);
+  });
+
+  test('skips #, #top, text fragments, hash routes, and targets that are not built pages', () => {
+    expect(findBrokenAnchors([faq, from(['#', '#top', '#TOP', '/faq/#:~:text=hello', '#/settings', '#!/x', '/missing/#a', 'https://a.test/#x', '/file.pdf#page=2'])])).toEqual([]);
+  });
+
+  test('works under an Astro base and leaves links outside it alone', () => {
+    expect(findBrokenAnchors([faq, from(['/blog/faq/#pricing', '/blog/faq/#nope', '/faq/#nope'])], '/blog')).toEqual([{ page: '/p/', href: '/blog/faq/#nope' }]);
+  });
+});
+
+describe('findBrokenImages', () => {
+  const files = new Set(['/', '/logo.png', '/_astro/hero.abc.webp']);
+  const withImages = (srcs: string[]) => parsePage('/p/', `<body>${srcs.map((s) => `<img src="${s}" alt="">`).join('')}</body>`);
+
+  test('reports image sources with no built file', () => {
+    const page = withImages(['/logo.png', '/_astro/hero.abc.webp', '/gone.png', '../logo.png', 'missing.jpg', 'https://cdn.test/x.png', 'data:image/png;base64,AAAA', '/logo.png?v=2']);
+    expect(findBrokenImages([page], files, [])).toEqual([{ page: '/p/', href: '/gone.png' }, { page: '/p/', href: 'missing.jpg' }]);
+  });
+
+  test('honours ignore prefixes and on-demand routes such as the image endpoint', () => {
+    const page = withImages(['/cms/a.png', '/_image?href=%2Fa.png&w=100', '/gone.png']);
+    expect(findBrokenImages([page], files, ['/cms/'], '/', [/^\/_image\/?$/])).toEqual([{ page: '/p/', href: '/gone.png' }]);
   });
 });
 

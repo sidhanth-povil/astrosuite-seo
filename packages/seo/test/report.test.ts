@@ -160,7 +160,7 @@ test('the build writes the report before failing, with known baseline problems m
   await writeFile(join(dir, 'seo-baseline.json'), JSON.stringify({ version: 1, issues: ['img-alt-missing|/|a.png'] }));
   const out: string[] = [];
   const spy = vi.spyOn(process.stdout, 'write').mockImplementation((s) => (out.push(String(s)), true));
-  const options: SeoOptions = { baseline: {}, audit: { failOnError: true, minWords: false }, linkCheck: { failOnBroken: true }, report: { json: 'seo-report.json', github: true } };
+  const options: SeoOptions = { baseline: {}, audit: { failOnError: true, minWords: false }, linkCheck: { failOnBroken: true, images: false }, report: { json: 'seo-report.json', github: true } };
   try {
     await expect(runChecks(options, dir)).rejects.toThrow(/Build failed: 1 broken link\(s\), 1 SEO error\(s\)\./);
   } finally {

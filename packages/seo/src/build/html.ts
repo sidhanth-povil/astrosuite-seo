@@ -19,6 +19,10 @@ export interface Page {
   /** True for a page that only redirects (`<meta http-equiv="refresh">`), as Astro writes for `redirects` in a static build. */
   isRedirect: boolean;
   links: string[];
+  /** `src` of every `<img>` that has one. */
+  images: string[];
+  /** Every `id`, and `name` of `<a name>`: what a `#fragment` link can point at. */
+  ids: string[];
   imagesWithoutAlt: string[];
   /** Non-empty alt texts of images. */
   imageAlts: string[];
@@ -113,6 +117,8 @@ export function parsePage(path: string, html: string): Page {
     hasOgImage: root.querySelectorAll('meta[property="og:image"]').some((m) => Boolean(text(m.getAttribute('content')))),
     isRedirect: root.querySelectorAll('meta[http-equiv]').some((m) => m.getAttribute('http-equiv')?.trim().toLowerCase() === 'refresh'),
     links: root.querySelectorAll('a[href]').map((a) => a.getAttribute('href') ?? ''),
+    images: root.querySelectorAll('img[src]').map((img) => img.getAttribute('src') ?? ''),
+    ids: [...root.querySelectorAll('[id]').map((e) => e.getAttribute('id') ?? ''), ...root.querySelectorAll('a[name]').map((a) => a.getAttribute('name') ?? '')],
     imagesWithoutAlt: root.querySelectorAll('img').filter((img) => !img.hasAttribute('alt')).map((img) => img.getAttribute('src') ?? ''),
     imageAlts: root.querySelectorAll('img').flatMap((img) => text(img.getAttribute('alt')) ?? []),
     wordCount: countWords(body),

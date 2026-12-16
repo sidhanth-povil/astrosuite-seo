@@ -52,7 +52,14 @@ export const optionsSchema = z.object({
   /** Options passed through to @astrojs/sitemap. */
   sitemap: feature(z.record(z.string(), z.unknown())),
   llms: feature(z.object({ exclude: z.array(path).default([]), full: z.boolean().default(true) })),
-  linkCheck: feature(z.object({ failOnBroken: z.boolean().default(false), ignore: z.array(z.string()).default([]) })),
+  linkCheck: feature(
+    z.object({
+      failOnBroken: z.boolean().default(false),
+      ignore: z.array(z.string()).default([]),
+      anchors: z.boolean().default(true),
+      images: z.boolean().default(true),
+    }),
+  ),
   audit: feature(
     z.object({
       failOnError: z.boolean().default(false),
@@ -105,8 +112,15 @@ export interface SeoOptions {
   sitemap?: false | Record<string, unknown> | undefined;
   /** `full`: also write llms-full.txt with the text of every listed page (default `true`). */
   llms?: false | { exclude?: string[] | undefined; full?: boolean | undefined } | undefined;
-  /** `ignore`: path prefixes relative to the Astro `base` (e.g. `/api/`) whose links are never reported. */
-  linkCheck?: false | { failOnBroken?: boolean | undefined; ignore?: string[] | undefined } | undefined;
+  /**
+   * `ignore`: path prefixes relative to the Astro `base` (e.g. `/api/`) whose links are never reported.
+   * `anchors`: also check that a `#fragment` has an element with that id on the page it points at (default `true`).
+   * `images`: also check that internal `<img src>` files were built (default `true`).
+   */
+  linkCheck?:
+    | false
+    | { failOnBroken?: boolean | undefined; ignore?: string[] | undefined; anchors?: boolean | undefined; images?: boolean | undefined }
+    | undefined;
   /**
    * `minWords`: warn on pages with fewer visible words (default 150, `false` turns it off).
    * `rules`: per rule, `'off'` to skip it, or `'warn'` / `'error'` to set its level, e.g. `{ 'h1-multiple': 'off' }`.
