@@ -100,3 +100,19 @@ test('a rule raised to error fails the build with failOnError; turned off, it do
   await expect(run('error')).rejects.toThrow(/1 SEO error/);
   await expect(run('off')).resolves.toEqual([]);
 });
+
+test('broken anchors and missing images are reported with their own rule ids, and can be turned off', async () => {
+  dir = await mkdtemp(join(tmpdir(), 'astrosuite-seo-'));
+  const body = '<main><h2 id="a">A</h2><a href="#a">ok</a><a href="#b">bad</a><img src="/gone.png" alt=""></main>';
+  await writeFile(join(dir, 'index.html'), `<html><head><title>Home</title></head><body>${body}</body></html>`);
+  const run = async (linkCheck: object) => {
+    const warn: string[] = [];
+    const logger = { info: () => {}, warn: (m: string) => warn.push(m), error: () => {} } as unknown as AstroIntegrationLogger;
+    const config = resolveConfig({ site: { name: 'S' }, llms: false, sitemap: false, report: false, audit: false, linkCheck }, { site: 'https://x.test' }, {});
+    const result = await runBuildChecks(config, pathToFileURL(`${dir}/`), '/', logger).then(() => 'ok', (e: Error) => e.message);
+    return { warn, result };
+  };
+  expect((await run({})).warn).toEqual(['Broken anchor on /: #b (no element with that id)', 'Missing image on /: /gone.png']);
+  expect((await run({ anchors: false, images: false })).warn).toEqual([]);
+  expect((await run({ failOnBroken: true })).result).toMatch(/2 broken link\(s\)/);
+});

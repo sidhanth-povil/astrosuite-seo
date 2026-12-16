@@ -38,7 +38,7 @@ async function run(root: string, options: SeoOptions, env: Record<string, string
   return { result, info, warn };
 }
 
-const strict: SeoOptions = { baseline: {}, audit: { failOnError: true, minWords: false }, linkCheck: { failOnBroken: true } };
+const strict: SeoOptions = { baseline: {}, audit: { failOnError: true, minWords: false }, linkCheck: { failOnBroken: true, images: false } };
 const ALL = ['broken-link|/|/missing/', 'description-missing|/|', 'img-alt-missing|/|a.png'];
 
 test('keys leave out messages with counts and use a stable detail id', () => {
