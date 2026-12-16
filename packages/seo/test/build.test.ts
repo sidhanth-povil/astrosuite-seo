@@ -228,8 +228,8 @@ describe('auditPages', () => {
 
   test('a well-formed, linked page with enough words has no issues', () => {
     const body = `<h1>Hi</h1><p>${'word '.repeat(150)}</p>`;
-    const about = parsePage('/about/', html('<title>About our band in Chicago</title><meta name="description" content="Live wedding and corporate event band based in Chicago, playing across the Midwest since 2012."><link rel="canonical" href="https://x.test/about/">', body));
-    const home = parsePage('/', html('<title>Home of our band in Chicago</title><meta name="description" content="The home page of a live wedding and corporate event band based in Chicago, Illinois.">', `${body}<a href="/about/">About</a>`));
+    const about = parsePage('/about/', html('<title>About our band in Chicago</title><meta name="description" content="Live wedding and corporate event band based in Chicago, playing across the Midwest since 2012."><link rel="canonical" href="https://x.test/about/"><meta name="viewport" content="width=device-width"><meta property="og:image" content="https://x.test/og.png">', body));
+    const home = parsePage('/', html('<title>Home of our band in Chicago</title><meta name="description" content="The home page of a live wedding and corporate event band based in Chicago, Illinois."><meta name="viewport" content="width=device-width"><meta property="og:image" content="https://x.test/og.png"><link rel="canonical" href="https://x.test/">', `${body}<a href="/about/">About</a>`));
     expect(auditPages([home, about], { minWords: 150, site: 'https://x.test' })).toEqual([]);
   });
 

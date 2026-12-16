@@ -1,15 +1,21 @@
 export type Env = Record<string, string | undefined>;
 
 /**
- * False on known host preview builds (Cloudflare Pages, Vercel, Netlify),
- * so preview URLs never get indexed. True everywhere else.
+ * False on known host preview builds (Cloudflare Pages, Vercel, Netlify, Render, AWS Amplify),
+ * so preview URLs never get indexed. True everywhere else. `SEO_INDEXABLE=true|false` decides on any host.
  */
 export function isIndexable(env: Env): boolean {
+  if (env.SEO_INDEXABLE) {
+    if (env.SEO_INDEXABLE !== 'true' && env.SEO_INDEXABLE !== 'false') throw new Error('[astrosuite-seo] SEO_INDEXABLE must be "true" or "false".');
+    return env.SEO_INDEXABLE === 'true';
+  }
   if (env.CF_PAGES && env.CF_PAGES_BRANCH && env.CF_PAGES_PRODUCTION_BRANCH) {
     return env.CF_PAGES_BRANCH === env.CF_PAGES_PRODUCTION_BRANCH;
   }
   if (env.VERCEL_ENV) return env.VERCEL_ENV === 'production';
   if (env.NETLIFY && env.CONTEXT) return env.CONTEXT === 'production';
+  if (env.RENDER && env.IS_PULL_REQUEST === 'true') return false;
+  if (env.AWS_APP_ID && env.AWS_PULL_REQUEST_ID) return false;
   return true;
 }
 

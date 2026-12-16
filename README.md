@@ -51,8 +51,8 @@ This is real output from a small site with three pages, plus a list of the old s
 
 | | What it does | You configure |
 |---|---|---|
-| **Preview protection** | On Cloudflare Pages, Vercel and Netlify preview deploys, robots.txt blocks all crawlers and every page gets `noindex`. Production is untouched. | Nothing |
-| **SEO audit** | 17 rules: titles, descriptions (including cut-off ones), `<h1>`, `lang`, image `alt` (including file names used as alt), thin pages, orphan pages, canonical targets, duplicates. Each rule can be turned off or made an error. | Optional `failOnError`, `minWords`, `rules`, `ignore` |
+| **Preview protection** | On Cloudflare Pages, Vercel, Netlify, Render and AWS Amplify preview deploys, robots.txt blocks all crawlers and every page gets `noindex`. Production is untouched. | Nothing |
+| **SEO audit** | 24 rules: titles, descriptions (including cut-off ones), `<h1>`, `lang`, viewport, canonical, social image, image `alt` (including file names used as alt), thin pages, orphan pages, links to redirects, duplicates. Each rule can be turned off or made an error. | Optional `failOnError`, `rules`, `ignore`, thresholds |
 | **Structured data checks** | JSON-LD parsed and checked against Google's rich-result requirements. | Nothing |
 | **Broken-link check** | Every internal link checked against the built site. | Optional `failOnBroken` |
 | **Migration guard** | Old URLs from your previous site must keep a page or a redirect (`_redirects`, `vercel.json`, `netlify.toml`, Astro `redirects`). | Old sitemap or URL list |
@@ -171,8 +171,12 @@ When a build runs as a preview on a known host, the site is marked not indexable
 | Cloudflare Pages | `CF_PAGES`, `CF_PAGES_BRANCH`, `CF_PAGES_PRODUCTION_BRANCH` | branch is the production branch |
 | Vercel | `VERCEL_ENV` | `production` |
 | Netlify | `NETLIFY`, `CONTEXT` | `production` |
+| Render | `RENDER`, `IS_PULL_REQUEST` | not a pull request preview |
+| AWS Amplify | `AWS_APP_ID`, `AWS_PULL_REQUEST_ID` | not a pull request preview |
 
-On a preview, robots.txt becomes `Disallow: /` and `<SEO />` adds `noindex` to every page. Anywhere else, the site is indexable. Override with `indexable: true` or `false`.
+On a preview, robots.txt becomes `Disallow: /` and `<SEO />` adds `noindex` to every page. Anywhere else, the site is indexable.
+
+On any other host, set the environment variable `SEO_INDEXABLE=false` for preview or staging builds (and `SEO_INDEXABLE=true` to force indexing). It wins over the host detection above. The `indexable: true` or `false` option wins over both.
 
 ### robots.txt
 
@@ -238,17 +242,23 @@ After the build, each indexable page is checked. Every finding has a stable rule
 | Rule | Level | Flags |
 |---|---|---|
 | `title-missing` | error | no `<title>` |
-| `title-long` | warning | title over 60 characters |
+| `title-multiple` | warning | more than one `<title>` in `<head>` |
+| `title-long` | warning | title over 60 characters (`titleMax`) |
 | `description-missing` | error | no meta description |
-| `description-length` | warning | description outside 50-160 characters |
+| `description-multiple` | warning | more than one meta description |
+| `description-length` | warning | description outside 50-160 characters (`descriptionMin`, `descriptionMax`) |
 | `description-truncated` | warning | description ends in `...`, `…` or `[…]` (a cut-off auto excerpt) |
 | `h1-missing`, `h1-multiple` | warning | no `<h1>`, or more than one |
 | `lang-missing` | warning | no `lang` on `<html>` |
+| `viewport-missing` | warning | no viewport meta tag |
+| `canonical-missing`, `canonical-multiple` | warning | no canonical link, or more than one |
+| `og-image-missing` | warning | no `og:image`, so shared links show no preview image |
 | `img-alt-missing` | warning | `<img>` without an `alt` attribute |
 | `img-alt-filename` | warning | alt text that is a file or design-tool layer name, like `IMG_1234`, `photo.jpg`, `Screenshot 2024...`, `Frame 12` or `Untitled`. Empty `alt=""` is fine for decorative images. |
 | `thin-content` | warning | fewer than `minWords` visible words (scripts, styles, `nav`, `header` and `footer` don't count) |
 | `orphan-page` | warning | no other page links here (never the home page, 404 or 500) |
 | `canonical-target` | warning | the canonical URL points to a page on this site that wasn't built, or is `noindex` |
+| `link-redirect` | warning | a link to a page that only redirects (an Astro `redirects` entry in a static build); link to the new address instead |
 | `title-duplicate`, `description-duplicate` | warning | same title or description as another page |
 | `structured-data-invalid` | error | a `<script type="application/ld+json">` block that is not valid JSON |
 | `structured-data-missing` | warning | a JSON-LD entity missing a property Google needs for rich results (see below) |
@@ -259,7 +269,7 @@ Two more rule ids are used in the baseline file and the CI report (annotations, 
 seo({ site, audit: { failOnError: true, minWords: 300 } })
 ```
 
-`failOnError: true` fails the build on errors. `minWords` defaults to 150; set it to `false` to skip the thin-content check.
+`failOnError: true` fails the build on errors. `minWords` defaults to 150; set it to `false` to skip the thin-content check. `titleMax` (60), `descriptionMin` (50) and `descriptionMax` (160) change the length limits.
 
 #### Turning rules off, or making them stricter
 
@@ -282,7 +292,7 @@ seo({
 
 `ignore` lists pages the audit reports nothing on. Entries are path prefixes relative to your Astro `base` (`/legal/` covers every page under it), and `*` and a trailing `$` work as in `robots.disallow`. An ignored page still counts for the other pages: its links keep a page from being an orphan, and a page with the same title is still told so. A rule id that does not exist stops the build with a message listing the valid ones. `broken-link` and `migration-uncovered` are not audit rules; use `linkCheck` and `migration` for those.
 
-Error pages (`404` and `500`, also under a locale such as `/fr/404/`) never appear in search results, so they skip `title-long`, the three `description-*` rules, `thin-content`, `orphan-page` and the duplicate checks. They still get the page-health rules: a missing title, headings, `lang`, image alt text and structured data.
+Error pages (`404` and `500`, also under a locale such as `/fr/404/`) never appear in search results, so they skip `title-long`, `description-missing`, `description-length`, `description-truncated`, `thin-content`, `canonical-missing`, `og-image-missing`, `orphan-page` and the duplicate checks. They still get the page-health rules: a missing or repeated title, headings, `lang`, viewport, image alt text and structured data.
 
 #### Structured data checks
 
@@ -384,12 +394,12 @@ Every option is optional. Pass `false` to turn a feature off. Invalid options st
 | `site.description`, `site.image`, `site.twitter` | | Defaults for every page |
 | `site.locale` | `'en'` | Written as `og:locale` when it has a territory: `en-US` or `en_US` gives `en_US`. A bare language like `en` is not a valid `og:locale`, so the tag is left out. |
 | `site.titleTemplate` | `'%s \| <name>'` | Must contain `%s` |
-| `indexable` | auto | `false` on host preview builds |
+| `indexable` | auto | `false` on host preview builds, or with `SEO_INDEXABLE=false` |
 | `robots` | on | `false` or `{ disallow, sitemap, contentSignal, blockAiTraining }` |
 | `sitemap` | on | `false` or `@astrojs/sitemap` options |
 | `llms` | on, with `llms-full.txt` | `false` or `{ exclude, full }` |
 | `linkCheck` | on, warn only | `false` or `{ failOnBroken, ignore }` |
-| `audit` | on, warn only | `false` or `{ failOnError, minWords, rules, ignore }` |
+| `audit` | on, warn only | `false` or `{ failOnError, minWords, titleMax, descriptionMin, descriptionMax, rules, ignore }` |
 | `migration` | off | `{ urls, failOnMissing }`: old URLs that must keep a page or a redirect |
 | `baseline` | off | `{}` or `{ path }`: fail only on problems not in the baseline file (`SEO_BASELINE=update` writes it) |
 | `report` | GitHub output on in GitHub Actions, no JSON | `false` or `{ github, json }`: annotations and job summary, and a JSON report path |

@@ -127,7 +127,7 @@ async function collectProblems(
     problems.push(...brokenLinkProblems(broken, config.linkCheck.failOnBroken));
   }
   if (config.audit !== false) {
-    const issues = auditPages(pages, { minWords: config.audit.minWords, rules: config.audit.rules, ignore: config.audit.ignore, base, site: config.url });
+    const issues = auditPages(pages, { ...config.audit, base, site: config.url });
     if (!issues.length) logger.info(`SEO audit passed for ${plural(pages.length, 'page')}.`);
     problems.push(...auditProblems(issues, config.audit.failOnError));
   }

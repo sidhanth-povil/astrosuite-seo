@@ -146,7 +146,7 @@ test('the report option: on by default with github following GITHUB_ACTIONS, jso
 });
 
 /** A site with one page: no description (error), a broken link to /missing/, one image without alt. */
-const HTML = '<html lang="en"><head><title>Home</title></head><body><h1>Hi</h1><img src="a.png"><a href="/missing/">x</a></body></html>';
+const HTML = '<html lang="en"><head><title>Home</title><meta name="viewport" content="width=device-width"><meta property="og:image" content="https://x.test/og.png"><link rel="canonical" href="https://x.test/"></head><body><h1>Hi</h1><img src="a.png"><a href="/missing/">x</a></body></html>';
 
 async function runChecks(options: SeoOptions, root: string) {
   const logger = { info: noop, warn: noop, error: noop } as unknown as AstroIntegrationLogger;

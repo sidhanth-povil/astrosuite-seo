@@ -15,6 +15,9 @@ async function buildFixture(name: string, options: Opts, site: string | null = '
   return (file: string) => readFile(`${outDir(name)}${file}`, 'utf8');
 }
 
+// The fixture pages have bare heads; with these on, the 20-line cap per section would cut off the lines the tests look for.
+const HEAD_RULES_OFF = { 'canonical-missing': 'off', 'og-image-missing': 'off', 'viewport-missing': 'off' } as const;
+
 /** Builds a fixture (the basic one by default) with the audit on and returns everything it logged. */
 async function buildOutput(name: string, fixture = root): Promise<string> {
   const lines: string[] = [];
@@ -24,7 +27,7 @@ async function buildOutput(name: string, fixture = root): Promise<string> {
   const log = vi.spyOn(console, 'log').mockImplementation((...a) => { lines.push(a.join(' ')); });
   const warn = vi.spyOn(console, 'warn').mockImplementation((...a) => { lines.push(a.join(' ')); });
   try {
-    await build({ root: fixture, outDir: `${fixture}dist/${name}/`, site: 'https://example.com', logLevel: 'warn', integrations: [seo({ site: { name: 'Fixture' }, indexable: true })] });
+    await build({ root: fixture, outDir: `${fixture}dist/${name}/`, site: 'https://example.com', logLevel: 'warn', integrations: [seo({ site: { name: 'Fixture' }, indexable: true, audit: { rules: HEAD_RULES_OFF } })] });
   } finally {
     [out, err, log, warn].forEach((s) => s.mockRestore());
   }

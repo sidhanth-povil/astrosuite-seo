@@ -52,6 +52,20 @@ export function canonicalTargets(pages: Page[], base: string, site?: string): Is
   });
 }
 
+/** Indexable pages with links to a page that only redirects: the link should point at the new address. */
+export function linksToRedirects(pages: Page[], base: string, site?: string): Issue[] {
+  const origin = siteOrigin(site);
+  const redirects = new Set(pages.filter((p) => p.isRedirect).map((p) => pageKey(p.path)));
+  if (!redirects.size) return [];
+  return pages.flatMap((p) => {
+    if (p.noindex) return [];
+    const targets = [...new Set(p.links.flatMap((href) => sitePath(href, p, base, origin) ?? []).filter((path) => redirects.has(pageKey(path))).map((path) => `${pageKey(path)}/`.replace('//', '/')))];
+    if (!targets.length) return [];
+    const message = `${targets.length} link${targets.length === 1 ? '' : 's'} to pages that redirect: ${targets.slice(0, 3).join(', ')}`;
+    return [{ ...warning('link-redirect', p.path, message), details: targets }];
+  });
+}
+
 /** Pages that repeat the title or description of an earlier page. */
 export function duplicates(pages: Page[], field: 'title' | 'description', rule: Rule): Issue[] {
   const firstSeen = new Map<string, string>();

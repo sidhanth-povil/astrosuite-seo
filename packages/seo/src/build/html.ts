@@ -9,6 +9,15 @@ export interface Page {
   lang?: string | undefined;
   noindex: boolean;
   h1Count: number;
+  /** How many `<title>` elements, meta descriptions and canonical links the `<head>` has. */
+  titleCount: number;
+  descriptionCount: number;
+  canonicalCount: number;
+  hasViewport: boolean;
+  /** True when an `og:image` meta tag has a value. */
+  hasOgImage: boolean;
+  /** True for a page that only redirects (`<meta http-equiv="refresh">`), as Astro writes for `redirects` in a static build. */
+  isRedirect: boolean;
   links: string[];
   imagesWithoutAlt: string[];
   /** Non-empty alt texts of images. */
@@ -69,6 +78,7 @@ const text = (value: string | undefined) => value?.trim() || undefined;
 // `robots` applies to every crawler; a page hidden from Google or Bing is hidden from search too.
 const ROBOTS_NAMES = new Set(['robots', 'googlebot', 'bingbot']);
 const DESCRIPTION = new Set(['description']);
+const VIEWPORT = new Set(['viewport']);
 const NOINDEX_TOKENS = new Set(['noindex', 'none']);
 
 /** Content of every `<meta name>` with this name, matched case-insensitively as crawlers do. */
@@ -95,6 +105,13 @@ export function parsePage(path: string, html: string): Page {
     lang: text(root.querySelector('html')?.getAttribute('lang')),
     noindex: isNoindex(root),
     h1Count: root.querySelectorAll('h1').length,
+    // Only in <head>: an <svg><title> in the body is not a page title.
+    titleCount: root.querySelectorAll('head title').length,
+    descriptionCount: metaContents(root, DESCRIPTION).length,
+    canonicalCount: root.querySelectorAll('link[rel="canonical"]').length,
+    hasViewport: metaContents(root, VIEWPORT).length > 0,
+    hasOgImage: root.querySelectorAll('meta[property="og:image"]').some((m) => Boolean(text(m.getAttribute('content')))),
+    isRedirect: root.querySelectorAll('meta[http-equiv]').some((m) => m.getAttribute('http-equiv')?.trim().toLowerCase() === 'refresh'),
     links: root.querySelectorAll('a[href]').map((a) => a.getAttribute('href') ?? ''),
     imagesWithoutAlt: root.querySelectorAll('img').filter((img) => !img.hasAttribute('alt')).map((img) => img.getAttribute('src') ?? ''),
     imageAlts: root.querySelectorAll('img').flatMap((img) => text(img.getAttribute('alt')) ?? []),
