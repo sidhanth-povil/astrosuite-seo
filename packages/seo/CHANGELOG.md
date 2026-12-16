@@ -1,5 +1,47 @@
 # astrosuite-seo
 
+## 0.3.0
+
+### Minor Changes
+
+- 58bf827: The SEO audit can now be tuned per rule and per page.
+  
+  `audit.rules` sets one rule at a time: `'off'` skips it, `'warn'` makes it a warning and `'error'` makes it an error, so `audit.failOnError` fails the build on it. For example `rules: { 'h1-multiple': 'off', 'img-alt-missing': 'error' }`. Rules you leave out keep their level. A rule id that does not exist stops the build with a message listing the valid ones.
+  
+  `audit.ignore` lists pages the audit reports nothing on, such as `ignore: ['/legal/', '/*/print/']`. Entries are path prefixes relative to your Astro `base`, and `*` and a trailing `$` work as in `robots.disallow`.
+  
+  The `Rule` and `RuleSetting` types are exported for typed configs.
+- c0d428c: Seven new audit rules, all warnings:
+  
+  - `canonical-missing` and `canonical-multiple`: no canonical link, or more than one.
+  - `og-image-missing`: no `og:image`, so shared links show no preview image.
+  - `viewport-missing`: no viewport meta tag.
+  - `title-multiple` and `description-multiple`: more than one `<title>` in `<head>`, or more than one meta description.
+  - `link-redirect`: a link to a page that only redirects (an Astro `redirects` entry in a static build).
+  
+  Existing sites will see new warnings after updating. They do not fail a build with `failOnError`, which only counts errors. Turn any of them off with `audit.rules`, e.g. `{ 'og-image-missing': 'off' }`. Error pages (404, 500) are not asked for a canonical or a social image.
+  
+  New audit options `titleMax` (default 60), `descriptionMin` (50) and `descriptionMax` (160) change the length limits of `title-long` and `description-length`.
+  
+  Preview protection now also covers Render and AWS Amplify pull request previews. On any other host, set the environment variable `SEO_INDEXABLE=false` for preview or staging builds: it wins over host detection, and the `indexable` option wins over both.
+  
+  An option with a wrong value now names the option, e.g. `audit.failOnError: ...`, instead of only `audit: Invalid input`.
+- e6e820c: The broken-link check now also checks anchors and images.
+  
+  - `broken-anchor`: a link with a `#fragment` needs an element with that `id` (or an `<a name>`) on the page it points at. `#`, `#top`, text fragments (`#:~:text=`) and client-router hashes (`#/settings`) are skipped, and so are links to pages rendered on demand.
+  - `broken-image`: an internal `<img src>` needs a built file. External images, `data:` URLs and `srcset` are not checked.
+  
+  Both are on by default and follow `linkCheck.failOnBroken` and `linkCheck.ignore`. A site that builds with `failOnBroken: true` can now fail on a broken anchor or a missing image that was not reported before; fix them, turn a check off with `linkCheck: { anchors: false }` or `{ images: false }`, or use baseline mode. In the JSON report and the job summary, `brokenLinks` counts all three.
+
+### Patch Changes
+
+- 13ece43: Fixes for sites with an adapter, a `base`, and for `<SEO />`:
+  
+  - Sites with pages rendered on demand: a link to a page or endpoint with `prerender = false`, or to an Astro redirect, is no longer reported as a broken link, and the migration guard counts such a route as covering an old URL. They are matched against the route's pattern, so `/shop/hat` passes when `src/pages/shop/[slug].astro` exists. Before, only files in the build output counted, so every such link was "broken".
+  - Sites with an Astro `base` (for example `base: '/blog'`): a link that leaves the base, like `/pricing/`, is no longer checked. It goes to another site on the same domain, so this build cannot tell whether it works. Before, it was compared with this site's own pages: `/about` passed when `/blog/about` existed, and a working link to the main site was reported as broken.
+  - `<SEO />`: a page title containing `$&`, `$1` or another `$` pattern is now written as it is. Before, `Save $& more` became `Save %s more`.
+  - `<SEO />`: `og:locale` is now written in the form Open Graph asks for: `site.locale: 'en-US'` (or `en_US`) gives `en_US`. A bare language such as the default `en` is not a valid `og:locale`, so the tag is left out instead of written wrongly.
+
 ## 0.2.0
 
 ### Minor Changes
