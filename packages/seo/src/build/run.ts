@@ -22,6 +22,8 @@ import {
 import { writeReport } from './report';
 
 const MAX_LISTED = 20;
+// ponytail: fixed 5 MB threshold for the llms-full.txt size warning; make it an option if someone asks.
+const LARGE_LLMS_FULL = 5 * 1024 * 1024;
 
 // GitHub Actions runs any log line that starts with `::` as a workflow command (::error, ::add-mask::, ::stop-commands::).
 // Log text quotes site content (hrefs, alt text, redirect sources), so a line break in it must never start a new line.
@@ -87,7 +89,12 @@ async function writeLlms(
   const full = buildLlmsFullTxt(site, pages, exclude, disallow);
   await writeFile(new URL('llms-full.txt', dir), full);
   files.add('/llms-full.txt');
-  logger.info(`llms-full.txt written (${plural(n, 'page')}, ${(Buffer.byteLength(full) / 1024).toFixed(1)} KB).`);
+  const bytes = Buffer.byteLength(full);
+  logger.info(`llms-full.txt written (${plural(n, 'page')}, ${(bytes / 1024).toFixed(1)} KB).`);
+  if (bytes > LARGE_LLMS_FULL) {
+    const mb = (bytes / 1024 / 1024).toFixed(1);
+    logger.warn(`llms-full.txt is ${mb} MB, more than most AI tools read. Leave sections out with \`llms: { exclude: [...] }\`, or skip the file with \`llms: { full: false }\`.`);
+  }
 }
 
 /** Uncovered old URLs as problems; warns when the list is empty and returns a failure message if that must fail. */

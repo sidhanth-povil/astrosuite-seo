@@ -149,3 +149,13 @@ test('a link that a host redirect file covers is not a broken link', async () =>
   await runBuildChecks(config, pathToFileURL(`${out}/`), '/', logger, { root: dir, publicDir: join(dir, 'public'), redirects: [] });
   expect(warn.filter((m) => m.startsWith('Broken link'))).toEqual(['Broken link on /: /gone']);
 });
+
+test('warns when llms-full.txt is too large for AI tools to read', async () => {
+  dir = await mkdtemp(join(tmpdir(), 'astrosuite-seo-'));
+  await writeFile(join(dir, 'index.html'), html('Hello'));
+  await writeFile(join(dir, 'big.html'), html(`<p>${'word '.repeat(1_100_000)}</p>`));
+  const { warn, logger } = collect();
+  const config = resolveConfig({ site: { name: 'S' }, linkCheck: false, audit: false }, { site: 'https://x.test' }, {});
+  await runBuildChecks(config, pathToFileURL(`${dir}/`), '/', logger);
+  expect(warn).toContainEqual(expect.stringMatching(/^llms-full\.txt is 5\.\d MB/));
+});
