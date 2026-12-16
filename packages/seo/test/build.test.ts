@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { auditPages as audit, type AuditOptions } from '../src/build/audit';
 import { parsePage, type Page } from '../src/build/html';
-import { findBrokenLinks, onDemandRoutes } from '../src/build/links';
+import { findBrokenAnchors, findBrokenImages, findBrokenLinks, onDemandRoutes } from '../src/build/links';
 import { buildLlmsFullTxt, buildLlmsTxt } from '../src/build/llms';
 
 const html = (head: string, body = '<h1>Hi</h1>') => `<!doctype html><html lang="en"><head>${head}</head><body>${body}</body></html>`;
@@ -217,6 +217,42 @@ describe('findBrokenLinks', () => {
   });
 });
 
+describe('findBrokenAnchors', () => {
+  const faq = parsePage('/faq/', '<body><h2 id="pricing">Pricing</h2><a name="old-name"></a><h2 id="café">Café</h2></body>');
+  const from = (links: string[], path = '/p/') => ({ ...parsePage(path, '<body><h2 id="here">Here</h2></body>'), links });
+
+  test('reports a fragment with no matching id on the target page', () => {
+    expect(findBrokenAnchors([faq, from(['/faq/#pricing', '/faq#old-name', '/faq/#caf%C3%A9', '/faq/#nope', '#here', '#gone', '../faq/#missing'])])).toEqual([
+      { page: '/p/', href: '/faq/#nope' },
+      { page: '/p/', href: '#gone' },
+      { page: '/p/', href: '../faq/#missing' },
+    ]);
+  });
+
+  test('skips #, #top, text fragments, hash routes, and targets that are not built pages', () => {
+    expect(findBrokenAnchors([faq, from(['#', '#top', '#TOP', '/faq/#:~:text=hello', '#/settings', '#!/x', '/missing/#a', 'https://a.test/#x', '/file.pdf#page=2'])])).toEqual([]);
+  });
+
+  test('works under an Astro base and leaves links outside it alone', () => {
+    expect(findBrokenAnchors([faq, from(['/blog/faq/#pricing', '/blog/faq/#nope', '/faq/#nope'])], '/blog')).toEqual([{ page: '/p/', href: '/blog/faq/#nope' }]);
+  });
+});
+
+describe('findBrokenImages', () => {
+  const files = new Set(['/', '/logo.png', '/_astro/hero.abc.webp']);
+  const withImages = (srcs: string[]) => parsePage('/p/', `<body>${srcs.map((s) => `<img src="${s}" alt="">`).join('')}</body>`);
+
+  test('reports image sources with no built file', () => {
+    const page = withImages(['/logo.png', '/_astro/hero.abc.webp', '/gone.png', '../logo.png', 'missing.jpg', 'https://cdn.test/x.png', 'data:image/png;base64,AAAA', '/logo.png?v=2']);
+    expect(findBrokenImages([page], files, [])).toEqual([{ page: '/p/', href: '/gone.png' }, { page: '/p/', href: 'missing.jpg' }]);
+  });
+
+  test('honours ignore prefixes and on-demand routes such as the image endpoint', () => {
+    const page = withImages(['/cms/a.png', '/_image?href=%2Fa.png&w=100', '/gone.png']);
+    expect(findBrokenImages([page], files, ['/cms/'], '/', [/^\/_image\/?$/])).toEqual([{ page: '/p/', href: '/gone.png' }]);
+  });
+});
+
 test('onDemandRoutes keeps routes with no built file: rendered on demand, or redirects', () => {
   const route = (patternRegex: RegExp, isPrerendered: boolean, type = 'page') => ({ patternRegex, isPrerendered, type });
   const routes = [route(/^\/$/, true), route(/^\/account\/?$/, false), route(/^\/api\/x$/, false, 'endpoint'), route(/^\/old$/, true, 'redirect')];
@@ -228,8 +264,8 @@ describe('auditPages', () => {
 
   test('a well-formed, linked page with enough words has no issues', () => {
     const body = `<h1>Hi</h1><p>${'word '.repeat(150)}</p>`;
-    const about = parsePage('/about/', html('<title>About our band in Chicago</title><meta name="description" content="Live wedding and corporate event band based in Chicago, playing across the Midwest since 2012."><link rel="canonical" href="https://x.test/about/">', body));
-    const home = parsePage('/', html('<title>Home of our band in Chicago</title><meta name="description" content="The home page of a live wedding and corporate event band based in Chicago, Illinois.">', `${body}<a href="/about/">About</a>`));
+    const about = parsePage('/about/', html('<title>About our band in Chicago</title><meta name="description" content="Live wedding and corporate event band based in Chicago, playing across the Midwest since 2012."><link rel="canonical" href="https://x.test/about/"><meta name="viewport" content="width=device-width"><meta property="og:image" content="https://x.test/og.png">', body));
+    const home = parsePage('/', html('<title>Home of our band in Chicago</title><meta name="description" content="The home page of a live wedding and corporate event band based in Chicago, Illinois."><meta name="viewport" content="width=device-width"><meta property="og:image" content="https://x.test/og.png"><link rel="canonical" href="https://x.test/">', `${body}<a href="/about/">About</a>`));
     expect(auditPages([home, about], { minWords: 150, site: 'https://x.test' })).toEqual([]);
   });
 

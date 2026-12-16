@@ -2,7 +2,7 @@ import { isDisallowedPath } from '../robots';
 import type { Page } from './html';
 import { isStatusCodePage } from './links';
 import { checkStructuredData } from './structured-data';
-import { canonicalTargets, duplicates, orphanPages } from './site-rules';
+import { canonicalTargets, duplicates, linksToRedirects, orphanPages } from './site-rules';
 
 /** Every audit rule id, as used in `audit.rules`, the build log, the baseline file and the CI report. */
 export const RULES = [
@@ -23,6 +23,13 @@ export const RULES = [
   'description-duplicate',
   'structured-data-invalid',
   'structured-data-missing',
+  'canonical-missing',
+  'canonical-multiple',
+  'og-image-missing',
+  'viewport-missing',
+  'title-multiple',
+  'description-multiple',
+  'link-redirect',
 ] as const;
 
 export type Rule = (typeof RULES)[number];
@@ -45,6 +52,10 @@ export interface Issue {
 export interface AuditOptions {
   /** Warn when a page has fewer visible words. `false` turns the check off. */
   minWords: number | false;
+  /** Defaults: 60, and 50 to 160. */
+  titleMax?: number | undefined;
+  descriptionMin?: number | undefined;
+  descriptionMax?: number | undefined;
   /** Astro `base`, used to resolve links and canonicals. */
   base?: string | undefined;
   /** Astro `site` URL, used to tell same-site canonicals apart. */
@@ -75,16 +86,19 @@ type Add = (level: Issue['level'], rule: Rule, message: string, details?: readon
 
 /** Rules about how a page shows up in search results: title length, description and word count. */
 function checkSearchContent(p: Page, options: AuditOptions, add: Add): void {
-  if (p.title && p.title.length > TITLE_MAX) add('warning', 'title-long', `Title is ${p.title.length} characters (keep under ${TITLE_MAX})`);
+  const { titleMax = TITLE_MAX, descriptionMin = DESCRIPTION_MIN, descriptionMax = DESCRIPTION_MAX } = options;
+  if (p.title && p.title.length > titleMax) add('warning', 'title-long', `Title is ${p.title.length} characters (keep under ${titleMax})`);
   if (!p.description) add('error', 'description-missing', 'Missing meta description');
   else {
     const { length } = p.description;
-    if (length < DESCRIPTION_MIN || length > DESCRIPTION_MAX)
-      add('warning', 'description-length', `Description is ${length} characters (aim for ${DESCRIPTION_MIN}-${DESCRIPTION_MAX})`);
+    if (length < descriptionMin || length > descriptionMax)
+      add('warning', 'description-length', `Description is ${length} characters (aim for ${descriptionMin}-${descriptionMax})`);
     if (TRUNCATED.test(p.description)) add('warning', 'description-truncated', 'Description looks cut off (ends with an ellipsis)');
   }
   if (options.minWords !== false && p.wordCount < options.minWords)
     add('warning', 'thin-content', `Only ${plural(p.wordCount, 'word')} of content (aim for at least ${options.minWords})`);
+  if (!p.canonical) add('warning', 'canonical-missing', 'No canonical link');
+  if (!p.hasOgImage) add('warning', 'og-image-missing', 'No og:image, so shared links show no preview image');
 }
 
 /** Error pages (404, 500) are never search results, so they only get the page-health rules. */
@@ -98,6 +112,10 @@ function checkPage(p: Page, options: AuditOptions): Issue[] {
   if (p.h1Count === 0) add('warning', 'h1-missing', 'No <h1>');
   if (p.h1Count > 1) add('warning', 'h1-multiple', `${p.h1Count} <h1> elements (use one)`);
   if (!p.lang) add('warning', 'lang-missing', 'Missing lang on <html>');
+  if (!p.hasViewport) add('warning', 'viewport-missing', 'No viewport meta tag, so the page is not mobile-friendly');
+  if (p.titleCount > 1) add('warning', 'title-multiple', `${p.titleCount} <title> elements in <head> (use one)`);
+  if (p.descriptionCount > 1) add('warning', 'description-multiple', `${p.descriptionCount} meta descriptions (use one)`);
+  if (p.canonicalCount > 1) add('warning', 'canonical-multiple', `${p.canonicalCount} canonical links (use one)`);
   if (p.imagesWithoutAlt.length) {
     const n = p.imagesWithoutAlt.length;
     add('warning', 'img-alt-missing', `${plural(n, 'image')} without alt text: ${p.imagesWithoutAlt.slice(0, 3).join(', ')}`, p.imagesWithoutAlt);
@@ -132,6 +150,7 @@ export function auditPages(pages: Page[], options: AuditOptions): Issue[] {
     ...indexable.flatMap((p) => [...checkPage(p, options), ...checkStructuredData(p)]),
     ...orphanPages(pages, base, options.site),
     ...canonicalTargets(pages, base, options.site),
+    ...linksToRedirects(pages, base, options.site),
     ...duplicates(searchable, 'title', 'title-duplicate'),
     ...duplicates(searchable, 'description', 'description-duplicate'),
   ];

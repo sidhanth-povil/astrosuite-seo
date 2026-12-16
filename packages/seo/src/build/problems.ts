@@ -25,17 +25,29 @@ export interface CheckedProblem extends Problem {
 
 export type Section = 'broken-link' | 'audit' | 'migration-uncovered';
 
-export const sectionOf = (p: Problem): Section =>
-  p.rule === 'broken-link' || p.rule === 'migration-uncovered' ? p.rule : 'audit';
+/** What the link check reports: its rule ids, each with the words for its message. */
+const LINK_RULES = {
+  'broken-link': { label: 'Broken link', note: '' },
+  'broken-anchor': { label: 'Broken anchor', note: ' (no element with that id)' },
+  'broken-image': { label: 'Missing image', note: '' },
+} as const;
 
-export function brokenLinkProblems(links: readonly BrokenLink[], fails: boolean): Problem[] {
+export type LinkRule = keyof typeof LINK_RULES;
+
+export const sectionOf = (p: Problem): Section => {
+  if (p.rule in LINK_RULES) return 'broken-link';
+  return p.rule === 'migration-uncovered' ? p.rule : 'audit';
+};
+
+export function brokenLinkProblems(links: readonly BrokenLink[], fails: boolean, rule: LinkRule = 'broken-link'): Problem[] {
+  const { label, note } = LINK_RULES[rule];
   return links.map((b) => ({
-    rule: 'broken-link',
+    rule,
     level: fails ? 'error' : 'warning',
     page: b.page,
-    message: `Broken link: ${b.href}`,
-    keys: [problemKey('broken-link', b.page, b.href)],
-    line: `Broken link on ${b.page}: ${b.href}`,
+    message: `${label}: ${b.href}${note}`,
+    keys: [problemKey(rule, b.page, b.href)],
+    line: `${label} on ${b.page}: ${b.href}${note}`,
     fails,
   }));
 }

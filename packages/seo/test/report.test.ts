@@ -146,7 +146,7 @@ test('the report option: on by default with github following GITHUB_ACTIONS, jso
 });
 
 /** A site with one page: no description (error), a broken link to /missing/, one image without alt. */
-const HTML = '<html lang="en"><head><title>Home</title></head><body><h1>Hi</h1><img src="a.png"><a href="/missing/">x</a></body></html>';
+const HTML = '<html lang="en"><head><title>Home</title><meta name="viewport" content="width=device-width"><meta property="og:image" content="https://x.test/og.png"><link rel="canonical" href="https://x.test/"></head><body><h1>Hi</h1><img src="a.png"><a href="/missing/">x</a></body></html>';
 
 async function runChecks(options: SeoOptions, root: string) {
   const logger = { info: noop, warn: noop, error: noop } as unknown as AstroIntegrationLogger;
@@ -160,7 +160,7 @@ test('the build writes the report before failing, with known baseline problems m
   await writeFile(join(dir, 'seo-baseline.json'), JSON.stringify({ version: 1, issues: ['img-alt-missing|/|a.png'] }));
   const out: string[] = [];
   const spy = vi.spyOn(process.stdout, 'write').mockImplementation((s) => (out.push(String(s)), true));
-  const options: SeoOptions = { baseline: {}, audit: { failOnError: true, minWords: false }, linkCheck: { failOnBroken: true }, report: { json: 'seo-report.json', github: true } };
+  const options: SeoOptions = { baseline: {}, audit: { failOnError: true, minWords: false }, linkCheck: { failOnBroken: true, images: false }, report: { json: 'seo-report.json', github: true } };
   try {
     await expect(runChecks(options, dir)).rejects.toThrow(/Build failed: 1 broken link\(s\), 1 SEO error\(s\)\./);
   } finally {

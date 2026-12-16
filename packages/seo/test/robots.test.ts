@@ -2,6 +2,13 @@ import { describe, expect, test } from 'vitest';
 import { buildRobotsTxt, isDisallowedPath, isIndexable } from '../src/robots';
 
 describe('isIndexable', () => {
+  test('is not indexable on Render and AWS Amplify pull request previews', () => {
+    expect(isIndexable({ RENDER: 'true', IS_PULL_REQUEST: 'true' })).toBe(false);
+    expect(isIndexable({ RENDER: 'true', IS_PULL_REQUEST: 'false' })).toBe(true);
+    expect(isIndexable({ AWS_APP_ID: 'd123', AWS_BRANCH: 'pr-7', AWS_PULL_REQUEST_ID: '7' })).toBe(false);
+    expect(isIndexable({ AWS_APP_ID: 'd123', AWS_BRANCH: 'main' })).toBe(true);
+  });
+
   test('is indexable when no host preview env is set', () => {
     expect(isIndexable({})).toBe(true);
   });

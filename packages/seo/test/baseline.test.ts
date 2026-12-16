@@ -20,7 +20,7 @@ const page = (path: string, extra: Partial<Page> = {}): Page =>
   ({ path, title: 'T', description: undefined, h1Count: 1, lang: 'en', imagesWithoutAlt: [], imageAlts: [], wordCount: 500, links: [], jsonLd: [], noindex: false, ...extra }) as Page;
 
 /** A site with one page: no description (error), a broken link to /missing/, one image without alt (count in message). */
-const HTML = '<html lang="en"><head><title>Home</title></head><body><h1>Hi</h1><img src="a.png"><a href="/missing/">x</a></body></html>';
+const HTML = '<html lang="en"><head><title>Home</title><meta name="viewport" content="width=device-width"><meta property="og:image" content="https://x.test/og.png"><link rel="canonical" href="https://x.test/"></head><body><h1>Hi</h1><img src="a.png"><a href="/missing/">x</a></body></html>';
 
 async function setup(baseline?: string, html = HTML) {
   dir = await mkdtemp(join(tmpdir(), 'astrosuite-seo-baseline-'));
@@ -38,7 +38,7 @@ async function run(root: string, options: SeoOptions, env: Record<string, string
   return { result, info, warn };
 }
 
-const strict: SeoOptions = { baseline: {}, audit: { failOnError: true, minWords: false }, linkCheck: { failOnBroken: true } };
+const strict: SeoOptions = { baseline: {}, audit: { failOnError: true, minWords: false }, linkCheck: { failOnBroken: true, images: false } };
 const ALL = ['broken-link|/|/missing/', 'description-missing|/|', 'img-alt-missing|/|a.png'];
 
 test('keys leave out messages with counts and use a stable detail id', () => {

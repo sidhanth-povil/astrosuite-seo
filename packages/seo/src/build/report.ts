@@ -1,6 +1,7 @@
 import { appendFile } from 'node:fs/promises';
 import { pathInsideRoot, writeFileInside } from './paths';
 import type { CheckedProblem } from './problems';
+import { sectionOf } from './problems';
 
 /** CI report options, resolved: `json` is a path relative to the project root, or false. */
 export interface ReportOptions {
@@ -61,7 +62,7 @@ export function totals(problems: readonly CheckedProblem[]): Totals {
   return {
     errors: count((p) => p.level === 'error'),
     warnings: count((p) => p.level === 'warning'),
-    brokenLinks: count((p) => p.rule === 'broken-link'),
+    brokenLinks: count((p) => sectionOf(p) === 'broken-link'),
     uncoveredUrls: count((p) => p.rule === 'migration-uncovered'),
     known: problems.length - all.length,
   };

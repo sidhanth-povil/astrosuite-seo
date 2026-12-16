@@ -115,5 +115,31 @@ describe('resolveConfig', () => {
     expect(audit({ ignore: ['legal'] })).toThrow(/audit\.ignore\.0: .*start with \//);
     expect(audit({ ignore: ['/\uD800'] })).toThrow(/audit\.ignore\.0: .*lone surrogate/);
   });
-});
 
+  test('names the option when a value inside a feature has the wrong type', () => {
+    const bad = (o: object) => () => resolveConfig({ site: { name: 'Example' }, ...o }, astro, {});
+    expect(bad({ audit: { failOnError: 'yes' } })).toThrow(/audit\.failOnError: /);
+    expect(bad({ linkCheck: { ignore: '/api/' } })).toThrow(/linkCheck\.ignore: /);
+    expect(bad({ robots: { blockAiTraining: 1 } })).toThrow(/robots\.blockAiTraining: /);
+    expect(bad({ audit: 'on' })).toThrow(/  - audit: /);
+  });
+
+  test('audit thresholds default to 60 and 50-160, and must make sense', () => {
+    const audit = (a: object) => resolveConfig({ site: { name: 'Example' }, audit: a }, astro, {}).audit;
+    expect(audit({})).toMatchObject({ titleMax: 60, descriptionMin: 50, descriptionMax: 160 });
+    expect(audit({ titleMax: 70 })).toMatchObject({ titleMax: 70 });
+    expect(() => audit({ titleMax: 0 })).toThrow(/audit\.titleMax/);
+    expect(() => audit({ descriptionMin: 200 })).toThrow(/audit\.descriptionMin: .*descriptionMax/);
+  });
+
+  test('SEO_INDEXABLE overrides host detection, and the indexable option overrides both', () => {
+    const preview = { VERCEL_ENV: 'preview' };
+    const indexable = (env: Record<string, string>, o: object = {}) => resolveConfig({ site: { name: 'Example' }, ...o }, astro, env).indexable;
+    expect(indexable(preview)).toBe(false);
+    expect(indexable({ ...preview, SEO_INDEXABLE: 'true' })).toBe(true);
+    expect(indexable({ SEO_INDEXABLE: 'false' })).toBe(false);
+    expect(indexable({ SEO_INDEXABLE: 'false' }, { indexable: true })).toBe(true);
+    expect(indexable({ ...preview, SEO_INDEXABLE: '' })).toBe(false);
+    expect(() => indexable({ SEO_INDEXABLE: 'yes' })).toThrow(/\[astrosuite-seo\] SEO_INDEXABLE must be "true" or "false"/);
+  });
+});

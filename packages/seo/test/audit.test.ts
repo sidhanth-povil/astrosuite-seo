@@ -2,11 +2,13 @@ import { describe, expect, test } from 'vitest';
 import { auditPages, type AuditOptions } from '../src/build/audit';
 import { parsePage } from '../src/build/html';
 
+/** Head tags every page needs, so a test page only shows the issues its test is about. */
+const COMPLETE = '<meta name="viewport" content="width=device-width"><meta property="og:image" content="https://x.test/og.png">';
 const words = (n: number) => Array.from({ length: n }, (_, i) => `word${i}`).join(' ');
 const page = (path: string, { head = '', body = '' } = {}) =>
   parsePage(
     path,
-    `<!doctype html><html lang="en"><head><title>Title for ${path}</title><meta name="description" content="A perfectly reasonable description for the page at ${path} here.">${head}</head><body><h1>H</h1>${body}</body></html>`,
+    `<!doctype html><html lang="en"><head><title>Title for ${path}</title><meta name="description" content="A perfectly reasonable description for the page at ${path} here.">${COMPLETE}${head.includes('rel="canonical"') ? '' : `<link rel="canonical" href="https://x.test${path}">`}${head}</head><body><h1>H</h1>${body}</body></html>`,
   );
 const opts: AuditOptions = { minWords: false, base: '/', site: 'https://x.test' };
 const rules = (pages = [page('/')], o: Partial<AuditOptions> = {}) => auditPages(pages, { ...opts, ...o });
@@ -18,7 +20,7 @@ describe('rule ids', () => {
     const pages = [parsePage('/', '<html><body><h1>a</h1><h1>b</h1><img src="/a.png"><img src="/b.png" alt="IMG_1234"></body></html>')];
     const issues = auditPages(pages, { ...opts, minWords: 150 });
     expect(issues.map((i) => i.rule).sort()).toEqual(
-      ['description-missing', 'h1-multiple', 'img-alt-filename', 'img-alt-missing', 'lang-missing', 'thin-content', 'title-missing'].sort(),
+      ['canonical-missing', 'description-missing', 'h1-multiple', 'img-alt-filename', 'img-alt-missing', 'lang-missing', 'og-image-missing', 'thin-content', 'title-missing', 'viewport-missing'].sort(),
     );
     for (const i of issues) expect(i.rule.replace(/^h1-/, '')).toMatch(/^[a-z-]+$/);
   });
@@ -26,7 +28,7 @@ describe('rule ids', () => {
 
 describe('title-long and description-length', () => {
   test('carry their own rule ids', () => {
-    const p = parsePage('/', `<html lang="en"><head><title>${'T'.repeat(61)}</title><meta name="description" content="${'d'.repeat(20)}"></head><body><h1>H</h1></body></html>`);
+    const p = parsePage('/', `<html lang="en"><head><title>${'T'.repeat(61)}</title><meta name="description" content="${'d'.repeat(20)}">${COMPLETE}<link rel="canonical" href="https://x.test/"></head><body><h1>H</h1></body></html>`);
     expect(rules([p]).map((i) => i.rule).sort()).toEqual(['description-length', 'title-long']);
   });
 });
@@ -179,19 +181,19 @@ describe('canonical-target', () => {
 describe('error pages (AUD-1)', () => {
   test('404 and 500 pages skip content rules: thin content, description and title length, duplicates', () => {
     const errorPage = (path: string) =>
-      parsePage(path, `<html lang="en"><head><title>${'Page not found '.repeat(5)}</title></head><body><h1>Not found</h1><p>Sorry.</p></body></html>`);
+      parsePage(path, `<html lang="en"><head><title>${'Page not found '.repeat(5)}</title>${COMPLETE}</head><body><h1>Not found</h1><p>Sorry.</p></body></html>`);
     const issues = auditPages([page('/'), errorPage('/404.html'), errorPage('/fr/404/'), errorPage('/500.html')], { ...opts, minWords: 150 });
     expect(issues.filter((i) => i.page !== '/')).toEqual([]);
   });
 
   test('error pages still get page-health checks such as a missing title and invalid JSON-LD', () => {
     const broken = parsePage('/404.html', '<html><head><script type="application/ld+json">{bad</script></head><body></body></html>');
-    expect(rules([broken]).map((i) => i.rule)).toEqual(['title-missing', 'h1-missing', 'lang-missing', 'structured-data-invalid']);
+    expect(rules([broken]).map((i) => i.rule)).toEqual(['title-missing', 'h1-missing', 'lang-missing', 'viewport-missing', 'structured-data-invalid']);
   });
 });
 
 describe('audit.rules and audit.ignore', () => {
-  const bad = (path: string) => parsePage(path, '<html lang="en"><head><title>T</title></head><body><h1>a</h1><h1>b</h1></body></html>');
+  const bad = (path: string) => parsePage(path, `<html lang="en"><head><title>T</title>${COMPLETE}<link rel="canonical" href="https://x.test/"></head><body><h1>a</h1><h1>b</h1></body></html>`);
   const levels = (o: Partial<AuditOptions>, pages = [bad('/')]) => Object.fromEntries(rules(pages, o).map((i) => [`${i.page} ${i.rule}`, i.level]));
 
   test('without settings every rule keeps its own level', () => {
@@ -216,5 +218,50 @@ describe('audit.rules and audit.ignore', () => {
     expect(reported(['/legal/'])).toEqual(['/', '/blog/draft-x/', '/café/']);
     expect(reported(['/*/draft-*', '/café/'])).toEqual(['/', '/legal/terms/']);
     expect(reported(['/'])).toEqual([]);
+  });
+});
+
+describe('head rules', () => {
+  const doc = (head: string, body = '<h1>H</h1>') => `<!doctype html><html lang="en"><head>${head}</head><body>${body}</body></html>`;
+  const base = '<title>A title for this page</title><meta name="description" content="A perfectly reasonable description for this page, long enough.">';
+  const full = `${base}<meta name="viewport" content="width=device-width"><link rel="canonical" href="https://x.test/"><meta property="og:image" content="https://x.test/og.png">`;
+  const only = (html: string, path = '/') => rules([parsePage(path, html)]).map((i) => i.rule);
+
+  test('a complete head has no issues', () => {
+    expect(only(doc(full))).toEqual([]);
+  });
+
+  test('flags a missing canonical, social image and viewport', () => {
+    expect(only(doc(base)).sort()).toEqual(['canonical-missing', 'og-image-missing', 'viewport-missing']);
+  });
+
+  test('error pages are not asked for a canonical or a social image', () => {
+    expect(only(doc(base), '/404.html')).toEqual(['viewport-missing']);
+  });
+
+  test('flags a second title, description or canonical, but not an <svg><title>', () => {
+    const twice = `${full}<title>Another</title><meta name="Description" content="Second one."><link rel="canonical" href="https://x.test/other/">`;
+    expect(only(doc(twice)).sort()).toEqual(['canonical-multiple', 'description-multiple', 'title-multiple']);
+    expect(only(doc(full, '<h1>H</h1><svg><title>Icon</title></svg>'))).toEqual([]);
+  });
+
+  test('flags links to a page that only redirects, one baseline detail per target', () => {
+    const redirect = (path: string) => parsePage(path, '<!doctype html><title>Redirecting to: /new/</title><meta http-equiv="refresh" content="0;url=/new/"><meta name="robots" content="noindex">');
+    const home = parsePage('/', doc(full, '<h1>H</h1><a href="/old/">a</a><a href="/old">again</a><a href="/older/">b</a><a href="/new/">c</a>'));
+    const fresh = parsePage('/new/', doc(full.replace('x.test/"', 'x.test/new/"').replace('A title', 'New title').replace('A perfectly', 'Another perfectly'), '<h1>H</h1><a href="/">home</a>'));
+    const found = rules([home, fresh, redirect('/old/'), redirect('/older/')]).filter((i) => i.rule === 'link-redirect');
+    expect(found).toEqual([{ level: 'warning', rule: 'link-redirect', page: '/', message: '2 links to pages that redirect: /old/, /older/', details: ['/old/', '/older/'] }]);
+  });
+});
+
+describe('audit thresholds', () => {
+  const p = (title: string, description: string) =>
+    parsePage('/', `<html lang="en"><head><title>${title}</title><meta name="description" content="${description}"><meta name="viewport" content="w"><link rel="canonical" href="/"><meta property="og:image" content="/o.png"></head><body><h1>H</h1></body></html>`);
+
+  test('titleMax, descriptionMin and descriptionMax replace the defaults', () => {
+    const page70 = p('T'.repeat(70), 'd'.repeat(200));
+    expect(rules([page70]).map((i) => i.rule).sort()).toEqual(['description-length', 'title-long']);
+    expect(rules([page70], { titleMax: 70, descriptionMax: 200 })).toEqual([]);
+    expect(rules([p('Title', 'd'.repeat(60))], { descriptionMin: 70 }).map((i) => i.message)).toEqual(['Description is 60 characters (aim for 70-160)']);
   });
 });

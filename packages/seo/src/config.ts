@@ -52,13 +52,25 @@ export const optionsSchema = z.object({
   /** Options passed through to @astrojs/sitemap. */
   sitemap: feature(z.record(z.string(), z.unknown())),
   llms: feature(z.object({ exclude: z.array(path).default([]), full: z.boolean().default(true) })),
-  linkCheck: feature(z.object({ failOnBroken: z.boolean().default(false), ignore: z.array(z.string()).default([]) })),
+  linkCheck: feature(
+    z.object({
+      failOnBroken: z.boolean().default(false),
+      ignore: z.array(z.string()).default([]),
+      anchors: z.boolean().default(true),
+      images: z.boolean().default(true),
+    }),
+  ),
   audit: feature(
     z.object({
       failOnError: z.boolean().default(false),
       minWords: z.union([z.number().int().positive(), off]).default(150),
+      titleMax: z.number().int().positive().default(60),
+      descriptionMin: z.number().int().positive().default(50),
+      descriptionMax: z.number().int().positive().default(160),
       rules: ruleSettings.default({}),
       ignore: z.array(robotsValue(path)).default([]),
+    }).superRefine((audit, ctx) => {
+      if (audit.descriptionMin > audit.descriptionMax) ctx.addIssue({ code: 'custom', path: ['descriptionMin'], message: 'Must not be larger than descriptionMax' });
     }),
   ),
   /** Off unless set: there is no sensible default list of old URLs. */
@@ -86,7 +98,10 @@ export interface SeoOptions {
     /** Twitter/X handle, e.g. `@astrodotbuild`. */
     twitter?: string | undefined;
   } | undefined;
-  /** Force indexing on or off. Default: off on Cloudflare Pages, Vercel and Netlify preview builds, on otherwise. */
+  /**
+   * Force indexing on or off. Default: off on Cloudflare Pages, Vercel, Netlify, Render and AWS Amplify preview builds,
+   * on otherwise. On any other host, set the `SEO_INDEXABLE` environment variable to `false` for preview builds.
+   */
   indexable?: boolean | undefined;
   /**
    * `contentSignal` adds a contentsignals.org `Content-Signal` line, e.g. `{ search: true, aiTrain: false }`.
@@ -97,8 +112,15 @@ export interface SeoOptions {
   sitemap?: false | Record<string, unknown> | undefined;
   /** `full`: also write llms-full.txt with the text of every listed page (default `true`). */
   llms?: false | { exclude?: string[] | undefined; full?: boolean | undefined } | undefined;
-  /** `ignore`: path prefixes relative to the Astro `base` (e.g. `/api/`) whose links are never reported. */
-  linkCheck?: false | { failOnBroken?: boolean | undefined; ignore?: string[] | undefined } | undefined;
+  /**
+   * `ignore`: path prefixes relative to the Astro `base` (e.g. `/api/`) whose links are never reported.
+   * `anchors`: also check that a `#fragment` has an element with that id on the page it points at (default `true`).
+   * `images`: also check that internal `<img src>` files were built (default `true`).
+   */
+  linkCheck?:
+    | false
+    | { failOnBroken?: boolean | undefined; ignore?: string[] | undefined; anchors?: boolean | undefined; images?: boolean | undefined }
+    | undefined;
   /**
    * `minWords`: warn on pages with fewer visible words (default 150, `false` turns it off).
    * `rules`: per rule, `'off'` to skip it, or `'warn'` / `'error'` to set its level, e.g. `{ 'h1-multiple': 'off' }`.
@@ -109,6 +131,11 @@ export interface SeoOptions {
     | {
         failOnError?: boolean | undefined;
         minWords?: number | false | undefined;
+        /** Longest title before `title-long` (default 60). */
+        titleMax?: number | undefined;
+        /** Description length range for `description-length` (default 50 to 160). */
+        descriptionMin?: number | undefined;
+        descriptionMax?: number | undefined;
         rules?: Partial<Record<Rule, RuleSetting>> | undefined;
         ignore?: string[] | undefined;
       }
@@ -133,6 +160,28 @@ export interface SeoOptions {
 }
 type Parsed = z.output<typeof optionsSchema>;
 
+/** A zod issue as zod 3 and zod 4 both give it: a failed union carries its branches' issues in `unionErrors` (zod 3) or `errors` (zod 4). */
+interface OptionIssue {
+  path: readonly PropertyKey[];
+  message: string;
+  errors?: readonly (readonly OptionIssue[])[];
+  unionErrors?: readonly { issues: readonly OptionIssue[] }[];
+}
+
+/**
+ * The issues to show for `issue`. A feature option is a union of `false` and an object, and a wrong value inside the
+ * object fails the whole union with "Invalid input" on the feature. The branch that got deepest into the value knows
+ * which option is wrong, so its issues are shown instead.
+ */
+function specificIssues(issue: OptionIssue): readonly OptionIssue[] {
+  // zod 3 paths are absolute already; zod 4 paths are relative to the union.
+  const branches = issue.unionErrors?.map((e) => e.issues) ?? issue.errors?.map((b) => b.map((i) => ({ ...i, path: [...issue.path, ...i.path] })));
+  if (!branches?.length) return [issue];
+  const depth = (issues: readonly OptionIssue[]) => Math.max(0, ...issues.map((i) => i.path.length));
+  const deepest = branches.map((b) => b.flatMap(specificIssues)).reduce((a, b) => (depth(b) > depth(a) ? b : a));
+  return depth(deepest) > issue.path.length ? deepest : [issue];
+}
+
 export interface ResolvedConfig extends Omit<Parsed, 'site' | 'indexable' | 'baseline' | 'report' | 'audit'> {
   audit: false | (Omit<Exclude<Parsed['audit'], false>, 'rules'> & { rules: Partial<Record<Rule, RuleSetting>> });
   url?: string | undefined;
@@ -152,7 +201,10 @@ export function resolveConfig(
 ): ResolvedConfig {
   const result = optionsSchema.safeParse(options);
   if (!result.success) {
-    const issues = result.error.issues.map((i) => `  - ${i.path.join('.') || '(root)'}: ${i.message}`).join('\n');
+    const issues = (result.error.issues as readonly OptionIssue[])
+      .flatMap(specificIssues)
+      .map((i) => `  - ${i.path.join('.') || '(root)'}: ${i.message}`)
+      .join('\n');
     throw new Error(`[astrosuite-seo] Invalid options:\n${issues}`);
   }
   const { site, indexable, baseline, report, ...features } = result.data;
