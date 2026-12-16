@@ -86,3 +86,17 @@ test('on-demand routes count as built for the link check and the migration guard
   await runBuildChecks(config, pathToFileURL(`${out}/`), '/', logger, { root: dir, publicDir: join(dir, 'public'), redirects: [], routes: [/^\/account\/?$/] });
   expect(warn).toEqual(['Broken link on /: /gone/', 'Old URL not covered: /old (no page and no redirect)']);
 });
+
+test('a rule raised to error fails the build with failOnError; turned off, it does not', async () => {
+  dir = await mkdtemp(join(tmpdir(), 'astrosuite-seo-'));
+  const html = '<html lang="en"><head><title>Home</title><meta name="description" content="A perfectly reasonable description for the home page of this site."></head><body><h1>a</h1><h1>b</h1></body></html>';
+  await writeFile(join(dir, 'index.html'), html);
+  const logger = { info: () => {}, warn: () => {}, error: () => {} } as unknown as AstroIntegrationLogger;
+  const run = (rule: 'error' | 'off') => {
+    const audit = { failOnError: true, minWords: false as const, rules: { 'h1-multiple': rule } };
+    const config = resolveConfig({ site: { name: 'S' }, llms: false, sitemap: false, report: false, linkCheck: false, audit }, { site: 'https://x.test' }, {});
+    return runBuildChecks(config, pathToFileURL(`${dir}/`), '/', logger);
+  };
+  await expect(run('error')).rejects.toThrow(/1 SEO error/);
+  await expect(run('off')).resolves.toEqual([]);
+});

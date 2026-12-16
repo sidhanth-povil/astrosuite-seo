@@ -97,4 +97,23 @@ describe('resolveConfig', () => {
     expect(() => resolveConfig({ site: { name: 'Example' }, migration: {} as never }, astro, {})).toThrow(/migration/);
     expect(() => resolveConfig({ site: { name: 'Example' }, migration: { urls: '' } }, astro, {})).toThrow(/migration/);
   });
+
+  test('audit.rules and audit.ignore default to empty and accept known rules', () => {
+    const audit = (a: object) => resolveConfig({ site: { name: 'Example' }, audit: a }, astro, {}).audit;
+    expect(audit({})).toMatchObject({ rules: {}, ignore: [] });
+    expect(audit({ rules: { 'h1-multiple': 'off', 'title-long': 'error' }, ignore: ['/legal/'] })).toMatchObject({
+      rules: { 'h1-multiple': 'off', 'title-long': 'error' },
+      ignore: ['/legal/'],
+    });
+  });
+
+  test('rejects an unknown audit rule or level, naming it', () => {
+    const audit = (a: object) => () => resolveConfig({ site: { name: 'Example' }, audit: a }, astro, {});
+    expect(audit({ rules: { 'h1-mutiple': 'off' } })).toThrow(/\[astrosuite-seo\][\s\S]*audit\.rules\.h1-mutiple: Unknown rule/);
+    expect(audit({ rules: { 'broken-link': 'off' } })).toThrow(/audit\.rules\.broken-link: Unknown rule/);
+    expect(audit({ rules: { 'h1-multiple': 'warning' } })).toThrow(/audit\.rules\.h1-multiple: Must be 'off', 'warn' or 'error'/);
+    expect(audit({ ignore: ['legal'] })).toThrow(/audit\.ignore\.0: .*start with \//);
+    expect(audit({ ignore: ['/\uD800'] })).toThrow(/audit\.ignore\.0: .*lone surrogate/);
+  });
 });
+
