@@ -1,6 +1,7 @@
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import sitemap from '@astrojs/sitemap';
 import { build } from 'astro';
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest';
 import seo, { type SeoOptions } from '../src/index';
@@ -79,6 +80,15 @@ describe('astrosuite-seo integration', () => {
     const xml = await read('sitemap-0.xml');
     expect(xml).toContain('<loc>https://example.com/</loc>');
     expect(xml).not.toContain('/admin/');
+  }, 60_000);
+
+  test('a site that already uses @astrojs/sitemap keeps its own: no second sitemap is added', async () => {
+    const out = outDir('own-sitemap');
+    const own = sitemap({ filter: (page) => !page.includes('/canonical') });
+    await build({ root, outDir: out, site: 'https://example.com', logLevel: 'error', integrations: [own, seo({ site: { name: 'Fixture' }, indexable: true })] });
+    const xml = await readFile(`${out}sitemap-0.xml`, 'utf8');
+    expect(xml).toContain('<loc>https://example.com/</loc>');
+    expect(xml).not.toContain('/canonical');
   }, 60_000);
 
   test('sitemap matches robots.disallow like crawlers do: * wildcards and $ anchors (TG-VAL-1)', async () => {

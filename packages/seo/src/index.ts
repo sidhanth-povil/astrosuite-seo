@@ -26,7 +26,8 @@ export default function seo(options: SeoOptions = {}): AstroIntegration {
         if (!config.indexable) logger.info('Preview build detected: pages are marked noindex.');
 
         updateConfig({
-          integrations: sitemapIntegration(config, isNoindex, logger),
+          // A site that already lists @astrojs/sitemap keeps its own, with its own options: two would write the files twice.
+          integrations: astroConfig.integrations.some((i) => i.name === '@astrojs/sitemap') ? [] : sitemapIntegration(config, isNoindex, logger),
           vite: { plugins: [configPlugin(config)] },
         });
 

@@ -34,9 +34,12 @@ export function pageKey(path: string): string {
   return path.replace(/(?:\/index)?\.html$/, '').replace(/\/$/, '') || '/';
 }
 
-/** Error pages (404, 500, also locale-prefixed) that @astrojs/sitemap leaves out; they are not indexable content. */
+/**
+ * Error pages that @astrojs/sitemap leaves out; they are not indexable content: `/404` and `/500`, also under one
+ * locale folder (`/fr/404`, `/pt-br/500`). A deeper page that only ends in the number (`/products/500`) is content.
+ */
 export function isStatusCodePage(path: string): boolean {
-  return /(?:^|\/)(?:404|500)$/.test(pageKey(path));
+  return /^\/(?:[a-z]{2,3}(?:-[a-z0-9]{2,8})?\/)?(?:404|500)$/i.test(pageKey(path));
 }
 
 /** True when a built file serves `path`: `/faq`, `/faq/` and `/faq.html` all find faq/index.html or faq.html. */

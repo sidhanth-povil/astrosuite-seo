@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { auditPages as audit, type AuditOptions } from '../src/build/audit';
 import { parsePage, type Page } from '../src/build/html';
-import { findBrokenAnchors, findBrokenImages, findBrokenLinks, onDemandRoutes } from '../src/build/links';
+import { findBrokenAnchors, findBrokenImages, findBrokenLinks, isStatusCodePage, onDemandRoutes } from '../src/build/links';
 import { buildLlmsFullTxt, buildLlmsTxt } from '../src/build/llms';
 
 const html = (head: string, body = '<h1>Hi</h1>') => `<!doctype html><html lang="en"><head>${head}</head><body>${body}</body></html>`;
@@ -154,6 +154,11 @@ describe('buildLlmsFullTxt', () => {
     const ps = [parsePage('/drafts/x/', html('<title>Draft</title>', '<main>Draft text</main>'))];
     expect(buildLlmsFullTxt(site, ps, ['/drafts/'])).not.toContain('Draft');
     expect(buildLlmsTxt(site, ps, ['/drafts/'])).not.toContain('Draft');
+  });
+
+  test('a page that only ends in 404 or 500, like a product id, is not an error page', () => {
+    expect(['/404', '/500.html', '/fr/404/', '/pt-br/500/'].every(isStatusCodePage)).toBe(true);
+    expect(['/p/500/', '/products/404', '/blog/error-404/', '/shop/items/500.html'].some(isStatusCodePage)).toBe(false);
   });
 
   test('leaves out 404 and 500 error pages, like @astrojs/sitemap (AIR-404)', () => {

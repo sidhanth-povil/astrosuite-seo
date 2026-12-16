@@ -174,6 +174,17 @@ async function loadRedirects(project: MigrationProject, warn: Warn): Promise<Red
   };
 }
 
+/**
+ * Indexes of the `paths` (full URL paths, Astro base included) that a host redirect file covers:
+ * `public/_redirects`, `vercel.json` or `netlify.toml`. A link to one of these is served, so it is not broken.
+ */
+export async function coveredByHostRedirect(project: MigrationProject, paths: readonly string[]): Promise<Set<number>> {
+  // The migration guard reports rules it cannot read; here they are skipped quietly, so nothing is warned twice.
+  const quiet: Warn = () => {};
+  const { host } = await loadRedirects({ ...project, redirects: [] }, quiet);
+  return host.length ? matchRules(host, paths.map((path) => hostInputs({ path })), quiet) : new Set();
+}
+
 const safeDecode = (path: string): string => {
   try {
     return decodeURI(path);

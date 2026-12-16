@@ -6,9 +6,9 @@ import type { ResolvedConfig } from '../config';
 import { auditPages } from './audit';
 import { openBaseline } from './baseline';
 import { parsePage, type Page } from './html';
-import { findBrokenAnchors, findBrokenImages, findBrokenLinks } from './links';
+import { findBrokenAnchors, findBrokenImages, findBrokenLinks, resolveHref, type BrokenLink } from './links';
 import { buildLlmsFullTxt, buildLlmsTxt, llmsPages, type LlmsSite } from './llms';
-import { checkMigration, type MigrationOptions, type MigrationProject } from './migration';
+import { checkMigration, coveredByHostRedirect, type MigrationOptions, type MigrationProject } from './migration';
 import {
   applyBaseline,
   auditProblems,
@@ -72,10 +72,18 @@ async function writeLlms(
 ): Promise<void> {
   const { exclude, disallow } = options;
   const n = llmsPages(site, pages, exclude, disallow).length;
-  await writeFile(new URL('llms.txt', dir), buildLlmsTxt(site, pages, exclude, disallow));
-  files.add('/llms.txt');
-  logger.info(`llms.txt written (${plural(n, 'page')}).`);
-  if (!options.full) return;
+  // A file the site built itself (from public/ or a route) is the site's own: say so and leave it.
+  const isOwn = (name: string) => {
+    if (!files.has(`/${name}`)) return false;
+    logger.warn(`${name} already exists in the build, so it was not generated. Remove yours, or turn this off with \`llms: false\`.`);
+    return true;
+  };
+  if (!isOwn('llms.txt')) {
+    await writeFile(new URL('llms.txt', dir), buildLlmsTxt(site, pages, exclude, disallow));
+    files.add('/llms.txt');
+    logger.info(`llms.txt written (${plural(n, 'page')}).`);
+  }
+  if (!options.full || isOwn('llms-full.txt')) return;
   const full = buildLlmsFullTxt(site, pages, exclude, disallow);
   await writeFile(new URL('llms-full.txt', dir), full);
   files.add('/llms-full.txt');
@@ -100,6 +108,15 @@ async function migrationGuard(
   }
   if (!missing.length) logger.info(`Migration guard: all ${plural(total, 'old URL')} are covered.`);
   return { problems: migrationProblems(missing, fails) };
+}
+
+/** The broken links left once those a host redirect file (`_redirects`, `vercel.json`, `netlify.toml`) serves are taken out. */
+async function withoutRedirected(links: BrokenLink[], base: string, project?: MigrationProject): Promise<BrokenLink[]> {
+  if (!project || !links.length) return links;
+  const prefix = base.replace(/\/$/, '');
+  const paths = links.map((link) => `${prefix}${resolveHref(link.href, link.page, base) ?? ''}`);
+  const covered = await coveredByHostRedirect(project, paths);
+  return links.filter((_, i) => !covered.has(i));
 }
 
 /** Logs the new problems of each section, at most MAX_LISTED lines per section. */
@@ -127,7 +144,7 @@ async function collectProblems(
     const { failOnBroken, anchors, images } = config.linkCheck;
     const ignore = [...config.linkCheck.ignore, ...generated];
     const found = [
-      ...brokenLinkProblems(findBrokenLinks(pages, files, ignore, base, project?.routes), failOnBroken),
+      ...brokenLinkProblems(await withoutRedirected(findBrokenLinks(pages, files, ignore, base, project?.routes), base, project), failOnBroken),
       ...(anchors ? brokenLinkProblems(findBrokenAnchors(pages, base), failOnBroken, 'broken-anchor') : []),
       ...(images ? brokenLinkProblems(findBrokenImages(pages, files, ignore, base, project?.routes), failOnBroken, 'broken-image') : []),
     ];

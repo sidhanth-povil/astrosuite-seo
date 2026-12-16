@@ -120,6 +120,23 @@ seo({
 
 Now a broken link or a page without a title or description fails the build, so it can't be deployed.
 
+## Adding it to a site that already has SEO
+
+Nothing of yours is replaced:
+
+- **Your own `@astrojs/sitemap`** in `astro.config` is kept, with its options. No second sitemap is written.
+- **Your own `robots.txt`** (in `public/` or a route) wins; Astro logs that the generated one was skipped.
+- **Your own `llms.txt` or `llms-full.txt`** is kept, and the build log says the generated one was skipped.
+- **Redirects in `public/_redirects`, `vercel.json` or `netlify.toml`** count: a link they cover is not reported as broken.
+
+To run only the checks and write no files, turn the generators off:
+
+```js
+seo({ sitemap: false, robots: false, llms: false })
+```
+
+If the build fails with `failed to resolve import "astrosuite-seo:config"`, a page uses `<SEO />` or `<JsonLd />` but `seo()` is missing from `integrations` in `astro.config`.
+
 ## Features in detail
 
 ### Meta tags: `<SEO />`
