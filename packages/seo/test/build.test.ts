@@ -106,12 +106,12 @@ describe('buildLlmsFullTxt', () => {
     parsePage('/drafts/x/', html('<title>Draft</title>', '<p>draft</p>')),
   ];
 
-  test('writes each indexable, non-excluded page as a heading, URL and plain text', () => {
+  test('writes each indexable, non-excluded page as a heading, URL and its content as Markdown', () => {
     const txt = buildLlmsFullTxt({ name: 'Sway', description: 'Chicago live band.', url: 'https://x.test' }, pages, ['/drafts/']);
     expect(txt).toBe(
       '# Sway\n\n> Chicago live band.\n\n' +
-        '## Home\n\nURL: https://x.test/\n\nWelcome We play live.\n\n' +
-        '## /faq/\n\nURL: https://x.test/faq/\n\nFAQ\n',
+        '## Home\n\nURL: https://x.test/\n\n### Welcome\n\nWe play live.\n\n' +
+        '## /faq/\n\nURL: https://x.test/faq/\n\n### FAQ\n',
     );
   });
 

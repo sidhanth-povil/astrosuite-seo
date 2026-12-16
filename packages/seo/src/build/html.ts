@@ -1,4 +1,5 @@
 import { parse, type Node, NodeType, type HTMLElement } from 'node-html-parser';
+import { toMarkdown } from './markdown';
 
 export interface Page {
   /** Site path, always with a leading slash, e.g. `/about/`. */
@@ -30,6 +31,10 @@ export interface Page {
   wordCount: number;
   /** Plain text of `<main>` minus scripts and styles (else `<body>` minus those, navigation, header and footer), whitespace collapsed. */
   mainText: string;
+  /** The same content as Markdown (headings, lists, links, code blocks), for llms-full.txt. */
+  mainMarkdown: string;
+  /** `<link rel="alternate" hreflang>` entries: the language versions the page says it has. */
+  alternates: { hreflang: string; href: string }[];
   /** Raw text of every `<script type="application/ld+json">` block, in page order. */
   jsonLd: string[];
 }
@@ -98,9 +103,11 @@ const isNoindex = (root: HTMLElement): boolean =>
     content.split(/[\s,]+/).some((token) => NOINDEX_TOKENS.has(token.toLowerCase())),
   );
 
-export function parsePage(path: string, html: string): Page {
+/** `pageUrl` is the page's public URL; with it, relative links in `mainMarkdown` become absolute. */
+export function parsePage(path: string, html: string, pageUrl?: string): Page {
   const root = parse(html, { blockTextElements: RAW_TEXT });
   const body = root.querySelector('body') ?? root;
+  const main = root.querySelector('main');
   return {
     path,
     title: text(root.querySelector('title')?.text),
@@ -123,6 +130,11 @@ export function parsePage(path: string, html: string): Page {
     imageAlts: root.querySelectorAll('img').flatMap((img) => text(img.getAttribute('alt')) ?? []),
     wordCount: countWords(body),
     mainText: collapse(mainContent(root, body)),
+    mainMarkdown: main ? toMarkdown(main, NON_TEXT, pageUrl) : toMarkdown(body, HIDDEN, pageUrl),
+    alternates: root
+      .querySelectorAll('link[hreflang]')
+      .filter((l) => l.getAttribute('rel')?.trim().toLowerCase() === 'alternate')
+      .map((l) => ({ hreflang: l.getAttribute('hreflang')?.trim() ?? '', href: l.getAttribute('href') ?? '' })),
     jsonLd: root.querySelectorAll('script').filter(isJsonLd).map((s) => s.rawText),
   };
 }

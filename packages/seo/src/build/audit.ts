@@ -2,7 +2,7 @@ import { isDisallowedPath } from '../robots';
 import type { Page } from './html';
 import { isStatusCodePage } from './links';
 import { checkStructuredData } from './structured-data';
-import { canonicalTargets, duplicates, linksToRedirects, orphanPages } from './site-rules';
+import { canonicalTargets, duplicates, hreflangIssues, linksToRedirects, orphanPages } from './site-rules';
 
 /** Every audit rule id, as used in `audit.rules`, the build log, the baseline file and the CI report. */
 export const RULES = [
@@ -30,6 +30,9 @@ export const RULES = [
   'title-multiple',
   'description-multiple',
   'link-redirect',
+  'hreflang-invalid',
+  'hreflang-no-self',
+  'hreflang-no-return',
 ] as const;
 
 export type Rule = (typeof RULES)[number];
@@ -151,6 +154,7 @@ export function auditPages(pages: Page[], options: AuditOptions): Issue[] {
     ...orphanPages(pages, base, options.site),
     ...canonicalTargets(pages, base, options.site),
     ...linksToRedirects(pages, base, options.site),
+    ...hreflangIssues(pages, base, options.site),
     ...duplicates(searchable, 'title', 'title-duplicate'),
     ...duplicates(searchable, 'description', 'description-duplicate'),
   ];

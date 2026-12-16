@@ -52,7 +52,7 @@ This is real output from a small site with three pages, plus a list of the old s
 | | What it does | You configure |
 |---|---|---|
 | **Preview protection** | On Cloudflare Pages, Vercel, Netlify, Render and AWS Amplify preview deploys, robots.txt blocks all crawlers and every page gets `noindex`. Production is untouched. | Nothing |
-| **SEO audit** | 24 rules: titles, descriptions (including cut-off ones), `<h1>`, `lang`, viewport, canonical, social image, image `alt` (including file names used as alt), thin pages, orphan pages, links to redirects, duplicates. Each rule can be turned off or made an error. | Optional `failOnError`, `rules`, `ignore`, thresholds |
+| **SEO audit** | 27 rules: titles, descriptions (including cut-off ones), `<h1>`, `lang`, viewport, canonical, social image, image `alt` (including file names used as alt), thin pages, orphan pages, links to redirects, hreflang, duplicates. Each rule can be turned off or made an error. | Optional `failOnError`, `rules`, `ignore`, thresholds |
 | **Structured data checks** | JSON-LD parsed and checked against Google's rich-result requirements. | Nothing |
 | **Broken-link check** | Every internal link, `#anchor` and image checked against the built site. | Optional `failOnBroken` |
 | **Migration guard** | Old URLs from your previous site must keep a page or a redirect (`_redirects`, `vercel.json`, `netlify.toml`, Astro `redirects`). | Old sitemap or URL list |
@@ -60,7 +60,7 @@ This is real output from a small site with three pages, plus a list of the old s
 | **CI report** | GitHub annotations and a job summary on pull requests, or a JSON report for any CI. | Nothing on GitHub |
 | **robots.txt** | Links the sitemap, blocks paths you list, optional AI training opt-out and Content Signals. | Optional |
 | **Sitemap** | `sitemap-index.xml` from the official `@astrojs/sitemap`, without blocked or `noindex` pages. | Nothing |
-| **llms.txt + llms-full.txt** | Your pages for AI assistants ([llmstxt.org](https://llmstxt.org)): a list, and the full text in one file. | Nothing |
+| **llms.txt + llms-full.txt** | Your pages for AI assistants ([llmstxt.org](https://llmstxt.org)): a list, and the full content as Markdown in one file. | Nothing |
 | **`<SEO />` component** | Title, description, canonical, hreflang, Open Graph and Twitter tags, with site-wide defaults. | Per page |
 | **`<JsonLd />` + schema builders** | Typed builders for Organization, WebSite, LocalBusiness, FAQPage, Article, Breadcrumbs, Product, Event, Person, VideoObject and SoftwareApplication, safely escaped. | Per page |
 
@@ -238,7 +238,7 @@ Don't add `@astrojs/sitemap` separately; AstroSuite SEO already includes it.
 
 Lists every indexable page with its title and description (error pages such as `404` and `500` are left out, as in the sitemap), following [llmstxt.org](https://llmstxt.org). Exclude sections with `llms: { exclude: ['/drafts/'] }`. Unlike `robots.disallow`, `exclude` paths are plain prefixes relative to your Astro `base`: with `base: '/blog'`, `exclude: ['/drafts/']` leaves out `/blog/drafts/...`.
 
-It also writes `llms-full.txt`: the same pages, each as a `## Title` heading, its URL and the page's text, so an AI tool can read your whole site in one file. The text comes from `<main>` (everything in it except scripts and styles), or from `<body>` without scripts, styles, navigation, header and footer when there is no `<main>`. Turn it off with `llms: { full: false }`.
+It also writes `llms-full.txt`: the same pages, each as a `## Title` heading, its URL and the page's content as Markdown, so an AI tool can read your whole site in one file. Headings, lists, tables, code blocks and links are kept (links as absolute URLs); the page's own headings start at `###`, under its title. The content comes from `<main>` (everything in it except scripts and styles), or from `<body>` without scripts, styles, navigation, header and footer when there is no `<main>`. A line of page text that starts with `#` is escaped, so content can never add a heading of its own. Turn it off with `llms: { full: false }`.
 
 ### Broken-link check
 
@@ -279,6 +279,9 @@ After the build, each indexable page is checked. Every finding has a stable rule
 | `orphan-page` | warning | no other page links here (never the home page, 404 or 500) |
 | `canonical-target` | warning | the canonical URL points to a page on this site that wasn't built, or is `noindex` |
 | `link-redirect` | warning | a link to a page that only redirects (an Astro `redirects` entry in a static build); link to the new address instead |
+| `hreflang-invalid` | warning | a `<link rel="alternate" hreflang>` value that is not a language code (`en`, `pt-BR`, `x-default`) |
+| `hreflang-no-self` | warning | a page's hreflang links leave out the page itself |
+| `hreflang-no-return` | warning | a page lists a language version that does not link back; search engines ignore one-way hreflang |
 | `title-duplicate`, `description-duplicate` | warning | same title or description as another page |
 | `structured-data-invalid` | error | a `<script type="application/ld+json">` block that is not valid JSON |
 | `structured-data-missing` | warning | a JSON-LD entity missing a property Google needs for rich results (see below) |
