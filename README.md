@@ -429,6 +429,8 @@ Every option is optional. Pass `false` to turn a feature off. Invalid options st
 
 Works with Astro 5, 6 and 7, on Node.js 22.12 or later.
 
+Astro 7 is recommended. Several Astro security advisories, including [GHSA-26w7-cxv4-gfx2](https://github.com/advisories/GHSA-26w7-cxv4-gfx2) (remote code execution through AVIF image optimization), have a fix only in Astro 7 (7.4.7 or later covers all of them as of December 2026). AstroSuite SEO runs at build time only and does not change this either way.
+
 ## Roadmap
 
 AstroSuite SEO aims to be the SEO check that runs on every Astro build and pull request. Ideas and bug reports are welcome in [issues](https://github.com/sidhanth-povil/astrosuite-seo/issues).
