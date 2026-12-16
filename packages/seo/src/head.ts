@@ -7,9 +7,18 @@ export interface SeoProps {
   /** Social share image, absolute URL or path from the site root. Default: site.image. */
   image?: string;
   imageAlt?: string;
+  /** Pixel size of the share image, so the first share shows it without waiting for a fetch. */
+  imageWidth?: number;
+  imageHeight?: number;
   /** Canonical URL or path. Default: the page URL without query string. `false` leaves it out. */
   canonical?: string | false;
   noindex?: boolean;
+  /** How large an image preview search results may show for this page. Default `'large'`; `false` writes nothing. */
+  maxImagePreview?: 'none' | 'standard' | 'large' | false;
+  /** Twitter/X handle of the author, e.g. `@ana`. */
+  twitterCreator?: string;
+  /** Other language versions of this page, e.g. `{ hreflang: 'fr', href: '/fr/about/' }`. List this page itself too. */
+  alternates?: { hreflang: string; href: string }[];
   type?: 'website' | 'article';
   article?: { publishedTime?: Date | string; modifiedTime?: Date | string; authors?: string[]; tags?: string[] };
 }
@@ -19,7 +28,7 @@ export type MetaTag = { name: string; content: string } | { property: string; co
 export interface Head {
   title: string;
   meta: MetaTag[];
-  links: { rel: string; href: string }[];
+  links: { rel: string; href: string; hreflang?: string }[];
 }
 
 /** Open Graph wants `language_TERRITORY` (`en_US`); a bare language such as `en` is not a valid og:locale, so it is left out. */
@@ -48,6 +57,7 @@ export function buildHead(props: SeoProps, config: ResolvedConfig, pageUrl: URL)
 
   name('description', description);
   if (props.noindex || !config.indexable) name('robots', 'noindex, nofollow');
+  else if (props.maxImagePreview !== false) name('robots', `max-image-preview:${props.maxImagePreview ?? 'large'}`);
 
   property('og:title', props.title ?? site.name);
   property('og:description', description);
@@ -55,6 +65,8 @@ export function buildHead(props: SeoProps, config: ResolvedConfig, pageUrl: URL)
   property('og:url', canonical ?? pageHref);
   property('og:image', image && absolute(image));
   property('og:image:alt', props.imageAlt);
+  property('og:image:width', image && props.imageWidth?.toString());
+  property('og:image:height', image && props.imageHeight?.toString());
   property('og:site_name', site.name);
   property('og:locale', ogLocale(site.locale));
 
@@ -68,6 +80,8 @@ export function buildHead(props: SeoProps, config: ResolvedConfig, pageUrl: URL)
 
   name('twitter:card', image ? 'summary_large_image' : 'summary');
   name('twitter:site', site.twitter);
+  name('twitter:creator', props.twitterCreator);
 
-  return { title, meta, links: canonical ? [{ rel: 'canonical', href: canonical }] : [] };
+  const alternates = (props.alternates ?? []).map(({ hreflang, href }) => ({ rel: 'alternate', hreflang, href: absolute(href) }));
+  return { title, meta, links: [...(canonical ? [{ rel: 'canonical', href: canonical }] : []), ...alternates] };
 }
