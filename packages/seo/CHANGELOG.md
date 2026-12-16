@@ -1,5 +1,13 @@
 # astrosuite-seo
 
+## 0.4.2
+
+### Patch Changes
+
+- 56f27ac: `thin-content` no longer fires on pages that are short on purpose: a page with a form of two or more fields (contact, login, sign-up), and a page where links make up half the words or more (a tag or archive list). A form or links inside `nav`, `header` or `footer` do not count, and an empty page is still reported.
+- 3869d40: - TypeScript projects that have no Node types of their own no longer get type errors from this package's files: it now brings `@types/node` itself.
+  - The build warns when `llms-full.txt` is larger than 5 MB, which is more than most AI tools read, and names the options that shrink it (`llms.exclude`, `llms.full`).
+
 ## 0.4.1
 
 ### Patch Changes
