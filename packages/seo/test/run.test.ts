@@ -69,3 +69,20 @@ test('migration guard warnings that quote site files stay on one line (SEC-E2E-1
   expect(warn.some((m) => m.includes('::error::vercel'))).toBe(true);
   expect(warn.filter((m) => !isSingleLine(m))).toEqual([]);
 });
+
+test('on-demand routes count as built for the link check and the migration guard', async () => {
+  dir = await mkdtemp(join(tmpdir(), 'astrosuite-seo-'));
+  const out = join(dir, 'dist');
+  await mkdir(out);
+  const body = '<main><a href="/account/">Account</a> <a href="/gone/">Gone</a></main>';
+  await writeFile(join(out, 'index.html'), `<html><head><title>Home</title></head><body>${body}</body></html>`);
+  const warn: string[] = [];
+  const logger = { info: () => {}, warn: (m: string) => warn.push(m), error: () => {} } as unknown as AstroIntegrationLogger;
+  const config = resolveConfig(
+    { site: { name: 'S' }, llms: false, sitemap: false, report: false, audit: false, migration: { urls: ['/account', '/old'] } },
+    { site: 'https://x.test' },
+    {},
+  );
+  await runBuildChecks(config, pathToFileURL(`${out}/`), '/', logger, { root: dir, publicDir: join(dir, 'public'), redirects: [], routes: [/^\/account\/?$/] });
+  expect(warn).toEqual(['Broken link on /: /gone/', 'Old URL not covered: /old (no page and no redirect)']);
+});

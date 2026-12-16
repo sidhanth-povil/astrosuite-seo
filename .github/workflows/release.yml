@@ -3,6 +3,8 @@ name: Release
 on:
   push:
     branches: [main]
+  # Run by hand after approving a staged version on npm, to create its GitHub release right away.
+  workflow_dispatch:
 
 # Nothing by default; each job asks only for what it needs.
 permissions: {}
@@ -61,3 +63,36 @@ jobs:
           push-git-tags: false
         env:
           NPM_CONFIG_PROVENANCE: true
+
+  # `npm stage publish` creates no tag, and the version only goes live once a maintainer approves it on npm, after
+  # this workflow has finished. So every run checks instead: when the version in package.json is on npm and has no
+  # GitHub release yet, it gets a tag and a release.
+  # ponytail: the release appears on the next push to main after the approval; run the workflow by hand to get it sooner.
+  github-release:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the tag and the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the tag goes on the commit that set the version, found in the history
+      - name: Create the GitHub release for the version on npm
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./packages/seo/package.json').version")
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag already has a release."
+            exit 0
+          fi
+          if ! npm view "astrosuite-seo@$version" version >/dev/null 2>&1; then
+            echo "astrosuite-seo@$version is not on npm yet (not approved?); no release."
+            exit 0
+          fi
+          # CHANGELOG.md is only changed by the Version Packages commit, which also sets the version.
+          commit=$(git log -1 --format=%H -- packages/seo/CHANGELOG.md)
+          awk -v heading="## $version" '$0 == heading { on = 1; next } /^## / { on = 0 } on' packages/seo/CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          gh release create "$tag" --target "$commit" --title "$tag" --notes-file "$RUNNER_TEMP/notes.md"

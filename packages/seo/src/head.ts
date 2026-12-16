@@ -22,6 +22,12 @@ export interface Head {
   links: { rel: string; href: string }[];
 }
 
+/** Open Graph wants `language_TERRITORY` (`en_US`); a bare language such as `en` is not a valid og:locale, so it is left out. */
+const ogLocale = (locale: string): string | undefined => {
+  const [, language, territory] = /^([a-z]{2,3})[-_]([a-z]{2})$/i.exec(locale) ?? [];
+  return language && territory ? `${language.toLowerCase()}_${territory.toUpperCase()}` : undefined;
+};
+
 const iso = (d: Date | string) => (d instanceof Date ? d.toISOString() : d);
 
 export function buildHead(props: SeoProps, config: ResolvedConfig, pageUrl: URL): Head {
@@ -30,7 +36,7 @@ export function buildHead(props: SeoProps, config: ResolvedConfig, pageUrl: URL)
   const absolute = (value: string) => new URL(value, origin).href;
   const pageHref = absolute(pageUrl.pathname);
 
-  const title = props.title ? site.titleTemplate.replace('%s', props.title) : site.name;
+  const title = props.title ? site.titleTemplate.replace('%s', () => props.title ?? '') : site.name;
   const description = props.description ?? site.description;
   const image = props.image ?? site.image;
   const canonical = props.canonical === false ? undefined : absolute(props.canonical ?? pageUrl.pathname);
@@ -50,7 +56,7 @@ export function buildHead(props: SeoProps, config: ResolvedConfig, pageUrl: URL)
   property('og:image', image && absolute(image));
   property('og:image:alt', props.imageAlt);
   property('og:site_name', site.name);
-  property('og:locale', site.locale);
+  property('og:locale', ogLocale(site.locale));
 
   if (type === 'article' && props.article) {
     const { publishedTime, modifiedTime, authors = [], tags = [] } = props.article;

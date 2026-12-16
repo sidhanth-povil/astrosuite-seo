@@ -122,7 +122,7 @@ async function collectProblems(
   if (config.linkCheck !== false) {
     // @astrojs/sitemap writes its files after this hook runs.
     const generated = config.sitemap !== false && config.url ? ['/sitemap-'] : [];
-    const broken = findBrokenLinks(pages, files, [...config.linkCheck.ignore, ...generated], base);
+    const broken = findBrokenLinks(pages, files, [...config.linkCheck.ignore, ...generated], base, project?.routes);
     if (!broken.length) logger.info('No broken internal links.');
     problems.push(...brokenLinkProblems(broken, config.linkCheck.failOnBroken));
   }

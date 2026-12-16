@@ -52,7 +52,7 @@ This is real output from a small site with three pages, plus a list of the old s
 | | What it does | You configure |
 |---|---|---|
 | **Preview protection** | On Cloudflare Pages, Vercel and Netlify preview deploys, robots.txt blocks all crawlers and every page gets `noindex`. Production is untouched. | Nothing |
-| **SEO audit** | 15 rules: titles, descriptions (including cut-off ones), `<h1>`, `lang`, image `alt` (including file names used as alt), thin pages, orphan pages, canonical targets, duplicates. | Optional `failOnError`, `minWords` |
+| **SEO audit** | 17 rules: titles, descriptions (including cut-off ones), `<h1>`, `lang`, image `alt` (including file names used as alt), thin pages, orphan pages, canonical targets, duplicates. | Optional `failOnError`, `minWords` |
 | **Structured data checks** | JSON-LD parsed and checked against Google's rich-result requirements. | Nothing |
 | **Broken-link check** | Every internal link checked against the built site. | Optional `failOnBroken` |
 | **Migration guard** | Old URLs from your previous site must keep a page or a redirect (`_redirects`, `vercel.json`, `netlify.toml`, Astro `redirects`). | Old sitemap or URL list |
@@ -223,6 +223,8 @@ It also writes `llms-full.txt`: the same pages, each as a `## Title` heading, it
 
 After the build, every internal link (`<a href>`) is checked against the built files. Image sources are not checked.
 
+On sites with an adapter, a link to a page or endpoint that is rendered on demand (`prerender = false`) or to an Astro redirect is fine too: it is matched against the route's pattern, so `/shop/hat` passes when `src/pages/shop/[slug].astro` exists. With an Astro `base` such as `/blog`, only links under `/blog/` are checked. A link that leaves the base (`/pricing/`) goes to another site on the same domain, so nothing in this build can tell whether it works.
+
 ```js
 seo({ site, linkCheck: { failOnBroken: true, ignore: ['/api/'] } })
 ```
@@ -292,7 +294,7 @@ seo({ site, migration: { urls: 'old-sitemap.xml', failOnMissing: true } })
 
 For pages, only the path of each URL matters, and a trailing slash doesn't. An old path is covered when:
 
-- a built page or file exists for it (the same matching as the broken-link check, relative to your Astro `base`), or
+- a built page or file exists for it, or a route rendered on demand matches it (the same matching as the broken-link check, relative to your Astro `base`), or
 - a redirect matches it, from any of:
   - `redirects` in `astro.config` (`[param]` and `[...rest]` segments work; relative to `base`),
   - `public/_redirects` (Netlify and Cloudflare Pages: `*` splats and `:placeholder` segments; `4xx` rules don't count),
@@ -359,7 +361,7 @@ Every option is optional. Pass `false` to turn a feature off. Invalid options st
 |---|---|---|
 | `site.name` | hostname of `site` | Used in titles, Open Graph, llms.txt |
 | `site.description`, `site.image`, `site.twitter` | | Defaults for every page |
-| `site.locale` | `'en'` | |
+| `site.locale` | `'en'` | Written as `og:locale` when it has a territory: `en-US` or `en_US` gives `en_US`. A bare language like `en` is not a valid `og:locale`, so the tag is left out. |
 | `site.titleTemplate` | `'%s \| <name>'` | Must contain `%s` |
 | `indexable` | auto | `false` on host preview builds |
 | `robots` | on | `false` or `{ disallow, sitemap, contentSignal, blockAiTraining }` |

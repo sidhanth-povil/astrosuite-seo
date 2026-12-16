@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { auditPages as audit, type AuditOptions } from '../src/build/audit';
 import { parsePage, type Page } from '../src/build/html';
-import { findBrokenLinks } from '../src/build/links';
+import { findBrokenLinks, onDemandRoutes } from '../src/build/links';
 import { buildLlmsFullTxt, buildLlmsTxt } from '../src/build/llms';
 
 const html = (head: string, body = '<h1>Hi</h1>') => `<!doctype html><html lang="en"><head>${head}</head><body>${body}</body></html>`;
@@ -201,6 +201,26 @@ describe('findBrokenLinks', () => {
   test('treats paths under a site base correctly', () => {
     expect(findBrokenLinks([page(['/blog/faq/'])], files, [], '/blog')).toEqual([]);
   });
+
+  test('links that leave the Astro base are not checked: they belong to another site on the domain', () => {
+    // `/faq/` is not this site's /blog/faq/, and `/pricing/` may well exist outside the base.
+    expect(findBrokenLinks([page(['/faq/', '/pricing/', '/', '/blogs/x'])], files, [], '/blog')).toEqual([]);
+    expect(findBrokenLinks([page(['/blog/missing/', 'missing'])], files, [], '/blog')).toEqual([
+      { page: '/p/', href: '/blog/missing/' },
+      { page: '/p/', href: 'missing' },
+    ]);
+  });
+
+  test('a link to an on-demand route is not broken', () => {
+    const routes = [/^\/api\/book\/?$/, /^\/shop\/([^/]+?)$/];
+    expect(findBrokenLinks([page(['/api/book', '/shop/hat', '/shop/hat/', '/shop/'])], files, [], '/', routes)).toEqual([{ page: '/p/', href: '/shop/' }]);
+  });
+});
+
+test('onDemandRoutes keeps routes with no built file: rendered on demand, or redirects', () => {
+  const route = (patternRegex: RegExp, isPrerendered: boolean, type = 'page') => ({ patternRegex, isPrerendered, type });
+  const routes = [route(/^\/$/, true), route(/^\/account\/?$/, false), route(/^\/api\/x$/, false, 'endpoint'), route(/^\/old$/, true, 'redirect')];
+  expect(onDemandRoutes(routes)).toEqual([/^\/account\/?$/, /^\/api\/x$/, /^\/old$/]);
 });
 
 describe('auditPages', () => {
