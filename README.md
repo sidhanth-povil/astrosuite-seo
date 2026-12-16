@@ -61,8 +61,8 @@ This is real output from a small site with three pages, plus a list of the old s
 | **robots.txt** | Links the sitemap, blocks paths you list, optional AI training opt-out and Content Signals. | Optional |
 | **Sitemap** | `sitemap-index.xml` from the official `@astrojs/sitemap`, without blocked or `noindex` pages. | Nothing |
 | **llms.txt + llms-full.txt** | Your pages for AI assistants ([llmstxt.org](https://llmstxt.org)): a list, and the full text in one file. | Nothing |
-| **`<SEO />` component** | Title, description, canonical, Open Graph and Twitter tags, with site-wide defaults. | Per page |
-| **`<JsonLd />` + schema builders** | Typed builders for Organization, WebSite, LocalBusiness, FAQPage, Article and Breadcrumbs, safely escaped. | Per page |
+| **`<SEO />` component** | Title, description, canonical, hreflang, Open Graph and Twitter tags, with site-wide defaults. | Per page |
+| **`<JsonLd />` + schema builders** | Typed builders for Organization, WebSite, LocalBusiness, FAQPage, Article, Breadcrumbs, Product, Event, Person, VideoObject and SoftwareApplication, safely escaped. | Per page |
 
 Works with Astro 5, 6 and 7 on Node.js 22.12 or later.
 
@@ -140,10 +140,27 @@ Renders the title (through `titleTemplate`, default `%s | <name>`), description,
 | `title` | `string` | site name |
 | `description` | `string` | `site.description` |
 | `image`, `imageAlt` | `string` | `site.image` |
+| `imageWidth`, `imageHeight` | `number` | Written as `og:image:width` and `og:image:height` |
 | `canonical` | `string \| false` | page URL without query string |
 | `noindex` | `boolean` | `false` (always `true` on preview builds) |
+| `maxImagePreview` | `'none' \| 'standard' \| 'large' \| false` | `'large'`: indexable pages get `<meta name="robots" content="max-image-preview:large">`, which Google needs to show large images. `false` writes nothing. |
+| `twitterCreator` | `string` | |
+| `alternates` | `{ hreflang, href }[]` | Other language versions, see below |
 | `type` | `'website' \| 'article'` | `'website'` |
 | `article` | `{ publishedTime, modifiedTime, authors, tags }` | |
+
+For a page that exists in several languages, list every version, this page included, and each one gets a `<link rel="alternate" hreflang>`:
+
+```astro
+<SEO
+  title="About"
+  alternates={[
+    { hreflang: 'en', href: '/about/' },
+    { hreflang: 'fr', href: '/fr/about/' },
+    { hreflang: 'x-default', href: '/about/' },
+  ]}
+/>
+```
 
 Already using [astro-seo](https://github.com/jonasmerlin/astro-seo) for meta tags? Keep it. Skip `<SEO />`, and the rest of AstroSuite SEO still works.
 
@@ -160,7 +177,7 @@ import { faqPage, localBusiness } from 'astrosuite-seo/schema';
 ]} />
 ```
 
-Builders: `organization`, `website`, `localBusiness`, `faqPage`, `article`, `breadcrumbs`. Several entities go into one `@graph`. Output is escaped, so page content can never close the `<script>` tag.
+Builders: `organization`, `website`, `localBusiness`, `faqPage`, `article`, `breadcrumbs`, `product`, `event`, `person`, `videoObject`, `softwareApplication`. An `article` author can be a name or `{ name, url }`. Several entities go into one `@graph`. Output is escaped, so page content can never close the `<script>` tag.
 
 ### Preview protection
 

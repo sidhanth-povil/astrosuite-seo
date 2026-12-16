@@ -43,14 +43,7 @@ export interface LocalBusinessInput extends OrganizationInput {
 export function localBusiness({ type = 'LocalBusiness', address, ...rest }: LocalBusinessInput): Thing {
   return node(type, {
     ...rest,
-    address: address && {
-      '@type': 'PostalAddress',
-      streetAddress: address.street,
-      addressLocality: address.city,
-      addressRegion: address.region,
-      postalCode: address.postalCode,
-      addressCountry: address.country,
-    },
+    address: address && postalAddress(address),
   });
 }
 
@@ -59,6 +52,11 @@ export const faqPage = (items: { question: string; answer: string }[]): Thing =>
     mainEntity: items.map(({ question, answer }) => ({ '@type': 'Question', name: question, acceptedAnswer: { '@type': 'Answer', text: answer } })),
   });
 
+/** An author: a name, or a name with the author's page (Google uses the URL to tell authors apart). */
+export type Author = string | { name: string; url?: string };
+
+const personNode = (author: Author) => ({ '@type': 'Person', ...(typeof author === 'string' ? { name: author } : author) });
+
 export interface ArticleInput {
   headline: string;
   description?: string;
@@ -66,7 +64,7 @@ export interface ArticleInput {
   url?: string;
   datePublished?: Date | string;
   dateModified?: Date | string;
-  authors?: string[];
+  authors?: Author[];
 }
 
 export const article = ({ datePublished, dateModified, authors, ...rest }: ArticleInput): Thing =>
@@ -74,13 +72,121 @@ export const article = ({ datePublished, dateModified, authors, ...rest }: Artic
     ...rest,
     datePublished: iso(datePublished),
     dateModified: iso(dateModified),
-    author: authors?.map((name) => ({ '@type': 'Person', name })),
+    author: authors?.map(personNode),
   });
 
 export const breadcrumbs = (items: { name: string; url: string }[]): Thing =>
   node('BreadcrumbList', {
     itemListElement: items.map(({ name, url }, i) => ({ '@type': 'ListItem', position: i + 1, name, item: url })),
   });
+
+const postalAddress = (address: Address) => ({
+  '@type': 'PostalAddress',
+  streetAddress: address.street,
+  addressLocality: address.city,
+  addressRegion: address.region,
+  postalCode: address.postalCode,
+  addressCountry: address.country,
+});
+
+export interface OfferInput {
+  price: number | string;
+  /** ISO 4217 code, e.g. `USD`. */
+  currency: string;
+  availability?: 'InStock' | 'OutOfStock' | 'PreOrder' | 'Discontinued';
+  url?: string;
+}
+
+const offerNode = ({ price, currency, availability, url }: OfferInput) =>
+  node('Offer', { price, priceCurrency: currency, availability: availability && `${CONTEXT}/${availability}`, url });
+
+export interface RatingInput {
+  value: number;
+  /** Number of reviews. */
+  count: number;
+}
+
+const ratingNode = ({ value, count }: RatingInput) => node('AggregateRating', { ratingValue: value, reviewCount: count });
+
+/** A nested entity: the same fields, without its own `@context`. */
+const nested = ({ '@context': _, ...rest }: Thing) => rest;
+
+export interface ProductInput {
+  name: string;
+  description?: string;
+  image?: string | string[];
+  sku?: string;
+  brand?: string;
+  offer?: OfferInput;
+  rating?: RatingInput;
+}
+
+export const product = ({ brand, offer, rating, ...rest }: ProductInput): Thing =>
+  node('Product', {
+    ...rest,
+    brand: brand === undefined ? undefined : { '@type': 'Brand', name: brand },
+    offers: offer && nested(offerNode(offer)),
+    aggregateRating: rating && nested(ratingNode(rating)),
+  });
+
+export interface EventInput {
+  name: string;
+  startDate: Date | string;
+  endDate?: Date | string;
+  /** A place, or the URL of an online event. */
+  location: { name: string; address?: Address } | string;
+  description?: string;
+  image?: string;
+  url?: string;
+}
+
+export function event({ startDate, endDate, location, ...rest }: EventInput): Thing {
+  const isOnline = typeof location === 'string';
+  return node('Event', {
+    ...rest,
+    startDate: iso(startDate),
+    endDate: iso(endDate),
+    eventAttendanceMode: isOnline ? `${CONTEXT}/OnlineEventAttendanceMode` : undefined,
+    location: isOnline
+      ? { '@type': 'VirtualLocation', url: location }
+      : { '@type': 'Place', name: location.name, ...(location.address ? { address: postalAddress(location.address) } : {}) },
+  });
+}
+
+export interface PersonInput {
+  name: string;
+  url?: string;
+  image?: string;
+  jobTitle?: string;
+  sameAs?: string[];
+}
+
+export const person = (input: PersonInput): Thing => node('Person', { ...input });
+
+export interface VideoInput {
+  name: string;
+  description: string;
+  thumbnailUrl: string | string[];
+  uploadDate: Date | string;
+  /** ISO 8601 duration, e.g. `PT1M30S`. */
+  duration?: string;
+  contentUrl?: string;
+  embedUrl?: string;
+}
+
+export const videoObject = ({ uploadDate, ...rest }: VideoInput): Thing => node('VideoObject', { ...rest, uploadDate: iso(uploadDate) });
+
+export interface SoftwareApplicationInput {
+  name: string;
+  operatingSystem?: string;
+  /** e.g. `BusinessApplication`, `GameApplication`. */
+  applicationCategory?: string;
+  offer?: OfferInput;
+  rating?: RatingInput;
+}
+
+export const softwareApplication = ({ offer, rating, ...rest }: SoftwareApplicationInput): Thing =>
+  node('SoftwareApplication', { ...rest, offers: offer && nested(offerNode(offer)), aggregateRating: rating && nested(ratingNode(rating)) });
 
 /**
  * JSON for a <script type="application/ld+json"> tag. Escapes `<`, `>`, `&` and
