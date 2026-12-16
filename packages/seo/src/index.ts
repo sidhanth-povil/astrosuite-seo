@@ -1,3 +1,5 @@
+// This package ships as TypeScript source, so a project that type-checks it needs Node's types even when it has none of its own.
+/// <reference types="node" />
 import sitemap from '@astrojs/sitemap';
 import { fileURLToPath } from 'node:url';
 import type { AstroIntegration, AstroIntegrationLogger } from 'astro';
