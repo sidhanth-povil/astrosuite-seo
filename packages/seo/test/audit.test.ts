@@ -265,3 +265,28 @@ describe('audit thresholds', () => {
     expect(rules([p('Title', 'd'.repeat(60))], { descriptionMin: 70 }).map((i) => i.message)).toEqual(['Description is 60 characters (aim for 70-160)']);
   });
 });
+
+describe('hreflang rules', () => {
+  const lang = (path: string, alternates: [string, string][]) =>
+    page(path, { head: alternates.map(([hreflang, href]) => `<link rel="alternate" hreflang="${hreflang}" href="${href}">`).join(''), body: '<a href="/">en</a><a href="/fr/">fr</a>' });
+  const hreflang = (pages: ReturnType<typeof page>[]) => rules(pages).filter((i) => i.rule.startsWith('hreflang')).map((i) => [i.page, i.rule, i.details]);
+
+  test('a complete, reciprocal set has no issues', () => {
+    const set: [string, string][] = [['en', '/'], ['fr', 'https://x.test/fr/'], ['x-default', '/']];
+    expect(hreflang([lang('/', set), lang('/fr/', set)])).toEqual([]);
+  });
+
+  test('flags an invalid code, a set without the page itself, and a version that does not link back', () => {
+    const pages = [lang('/', [['en_US', '/'], ['fr', '/fr/']]), lang('/fr/', [['fr', '/fr/']]), lang('/de/', [['en', '/']])];
+    expect(hreflang(pages)).toEqual([
+      ['/', 'hreflang-invalid', ['en_US']],
+      ['/', 'hreflang-no-return', ['/fr']],
+      ['/de/', 'hreflang-no-self', undefined],
+      ['/de/', 'hreflang-no-return', ['/']],
+    ]);
+  });
+
+  test('pages without hreflang links, and links to other sites, are left alone', () => {
+    expect(hreflang([page('/'), lang('/fr/', [['fr', '/fr/'], ['en', 'https://other.test/']])])).toEqual([]);
+  });
+});

@@ -36,7 +36,8 @@ function singleLineLogger(logger: AstroIntegrationLogger): AstroIntegrationLogge
   });
 }
 
-async function readSite(dir: URL) {
+/** `siteUrl` and `base` give each page its public URL, which makes the links in its Markdown absolute. */
+async function readSite(dir: URL, siteUrl?: string, base = '/') {
   const root = fileURLToPath(dir);
   const entries = await readdir(root, { recursive: true, withFileTypes: true });
   const files = new Set<string>();
@@ -47,7 +48,8 @@ async function readSite(dir: URL) {
     const rel = `/${relative(root, full).split(sep).join('/')}`;
     const path = rel.endsWith('/index.html') ? rel.slice(0, -'index.html'.length) : rel;
     files.add(path);
-    if (rel.endsWith('.html')) pages.push(parsePage(path, await readFile(full, 'utf8')));
+    const pageUrl = siteUrl && new URL(`${base.replace(/\/$/, '')}${path}`, siteUrl).href;
+    if (rel.endsWith('.html')) pages.push(parsePage(path, await readFile(full, 'utf8'), pageUrl));
   }
   pages.sort((a, b) => a.path.localeCompare(b.path));
   return { files, pages };
@@ -160,7 +162,7 @@ export async function runBuildChecks(
   const logger = singleLineLogger(astroLogger);
   const isAllOff = config.llms === false && config.linkCheck === false && config.audit === false && config.migration === false;
   if (isAllOff && config.sitemap === false) return [];
-  const site = await readSite(dir);
+  const site = await readSite(dir, config.url, base);
   if (config.baseline !== false && !project) throw new Error('[astrosuite-seo] Baseline mode needs the Astro project paths.');
   if (config.report !== false && config.report.json !== false && !project) {
     throw new Error('[astrosuite-seo] The JSON report needs the Astro project paths.');

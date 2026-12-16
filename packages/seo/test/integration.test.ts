@@ -166,7 +166,7 @@ describe('astrosuite-seo integration', () => {
     const read = await buildFixture('llms-full', { indexable: true, llms: { exclude: ['/admin/'] } });
     const txt = await read('llms-full.txt');
     expect(txt).toContain('# Fixture\n');
-    expect(txt).toContain('## Head test | Fixture\n\nURL: https://example.com/seo/\n\nHead test');
+    expect(txt).toContain('## Head test | Fixture\n\nURL: https://example.com/seo/\n\n### Head test');
     expect(txt).not.toContain('/admin/');
     expect(txt).not.toContain('URL: https://example.com/hidden/');
     const off = await buildFixture('llms-full-off', { indexable: true, llms: { full: false } });

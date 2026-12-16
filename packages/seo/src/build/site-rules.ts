@@ -66,6 +66,34 @@ export function linksToRedirects(pages: Page[], base: string, site?: string): Is
   });
 }
 
+// `x-default`, or a language with optional script and region: `en`, `pt-BR`, `zh-Hant-TW`.
+const HREFLANG = /^(?:x-default|[a-z]{2,3}(?:-[a-z0-9]{2,8})*)$/i;
+
+/**
+ * hreflang mistakes that make search engines ignore the annotations: a value that is not a language code, a set that
+ * leaves out the page itself, and a version that does not link back.
+ */
+export function hreflangIssues(pages: Page[], base: string, site?: string): Issue[] {
+  const origin = siteOrigin(site);
+  const byKey = new Map(pages.map((p) => [pageKey(p.path), p]));
+  const targetsOf = (p: Page) => p.alternates.flatMap((a) => sitePath(a.href, p, base, origin) ?? []).map(pageKey);
+  return pages.flatMap((p) => {
+    if (p.noindex || !p.alternates.length) return [];
+    const self = pageKey(p.path);
+    const invalid = [...new Set(p.alternates.map((a) => a.hreflang).filter((value) => !HREFLANG.test(value)))];
+    const targets = [...new Set(targetsOf(p))];
+    const noReturn = targets.filter((key) => {
+      const target = byKey.get(key);
+      return key !== self && target !== undefined && !targetsOf(target).includes(self);
+    });
+    return [
+      ...(invalid.length ? [{ ...warning('hreflang-invalid', p.path, `hreflang is not a language code: ${invalid.slice(0, 3).map((v) => `"${v}"`).join(', ')}`), details: invalid }] : []),
+      ...(targets.includes(self) ? [] : [warning('hreflang-no-self', p.path, 'The hreflang links do not include this page itself')]),
+      ...(noReturn.length ? [{ ...warning('hreflang-no-return', p.path, `hreflang points to ${noReturn.slice(0, 3).join(', ')}, which does not link back`), details: noReturn }] : []),
+    ];
+  });
+}
+
 /** Pages that repeat the title or description of an earlier page. */
 export function duplicates(pages: Page[], field: 'title' | 'description', rule: Rule): Issue[] {
   const firstSeen = new Map<string, string>();

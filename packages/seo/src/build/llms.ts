@@ -42,10 +42,10 @@ export function buildLlmsTxt(site: LlmsSite, pages: Page[], exclude: string[], d
   return `${[...intro(site), '## Pages'].join('\n\n')}\n\n${lines.map((l) => `${l}\n`).join('')}`;
 }
 
-/** llms-full.txt: the same pages as llms.txt, each with its main text inlined as plain text. */
+/** llms-full.txt: the same pages as llms.txt, each with its main content inlined as Markdown. */
 export function buildLlmsFullTxt(site: LlmsSite, pages: Page[], exclude: string[], disallow: string[] = []): string {
   const sections = llmsPages(site, pages, exclude, disallow).map((p) =>
-    [`## ${titleOf(p)}`, `URL: ${linkUrl(site, p)}`, ...(p.mainText ? [p.mainText] : [])].join('\n\n'),
+    [`## ${titleOf(p)}`, `URL: ${linkUrl(site, p)}`, ...(p.mainMarkdown ? [p.mainMarkdown] : [])].join('\n\n'),
   );
   return `${[...intro(site), ...sections].join('\n\n')}\n`;
 }
