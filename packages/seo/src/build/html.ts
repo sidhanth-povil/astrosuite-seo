@@ -29,6 +29,8 @@ export interface Page {
   imageAlts: string[];
   /** Visible words in <body>, leaving out scripts, styles, navigation, header and footer. */
   wordCount: number;
+  /** True for a form page (contact, login) or a list of links (a tag or archive page): few words is how it should be. */
+  shortByDesign: boolean;
   /** Plain text of `<main>` minus scripts and styles (else `<body>` minus those, navigation, header and footer), whitespace collapsed. */
   mainText: string;
   /** The same content as Markdown (headings, lists, links, code blocks), for llms-full.txt. */
@@ -73,6 +75,17 @@ function countWords(root: HTMLElement): number {
   return visibleText(root).split(/\s+/).filter(Boolean).length;
 }
 
+const FIELDS = 'input:not([type=hidden]):not([type=submit]):not([type=button]), textarea, select';
+const inChrome = (el: HTMLElement) => el.closest('nav, header, footer') !== null;
+
+// ponytail: two rough signals, not a page classifier. A page they miss is handled with `ignore` or a `thin-content` rule setting.
+function isShortByDesign(body: HTMLElement, wordCount: number): boolean {
+  // One field is a newsletter signup under an article; two or more is a page made to be filled in.
+  if (body.querySelectorAll('form').some((form) => !inChrome(form) && form.querySelectorAll(FIELDS).length > 1)) return true;
+  const linkWords = body.querySelectorAll('a').filter((a) => !inChrome(a)).reduce((sum, a) => sum + countWords(a), 0);
+  return wordCount > 0 && linkWords * 2 >= wordCount;
+}
+
 function mainContent(root: HTMLElement, body: HTMLElement): string {
   const main = root.querySelector('main');
   return main ? visibleText(main, NON_TEXT) : visibleText(body);
@@ -108,6 +121,7 @@ export function parsePage(path: string, html: string, pageUrl?: string): Page {
   const root = parse(html, { blockTextElements: RAW_TEXT });
   const body = root.querySelector('body') ?? root;
   const main = root.querySelector('main');
+  const wordCount = countWords(body);
   return {
     path,
     title: text(root.querySelector('title')?.text),
@@ -128,7 +142,8 @@ export function parsePage(path: string, html: string, pageUrl?: string): Page {
     ids: [...root.querySelectorAll('[id]').map((e) => e.getAttribute('id') ?? ''), ...root.querySelectorAll('a[name]').map((a) => a.getAttribute('name') ?? '')],
     imagesWithoutAlt: root.querySelectorAll('img').filter((img) => !img.hasAttribute('alt')).map((img) => img.getAttribute('src') ?? ''),
     imageAlts: root.querySelectorAll('img').flatMap((img) => text(img.getAttribute('alt')) ?? []),
-    wordCount: countWords(body),
+    wordCount,
+    shortByDesign: isShortByDesign(body, wordCount),
     mainText: collapse(mainContent(root, body)),
     mainMarkdown: main ? toMarkdown(main, NON_TEXT, pageUrl) : toMarkdown(body, HIDDEN, pageUrl),
     alternates: root
