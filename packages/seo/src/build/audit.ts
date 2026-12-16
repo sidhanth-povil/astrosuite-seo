@@ -98,7 +98,7 @@ function checkSearchContent(p: Page, options: AuditOptions, add: Add): void {
       add('warning', 'description-length', `Description is ${length} characters (aim for ${descriptionMin}-${descriptionMax})`);
     if (TRUNCATED.test(p.description)) add('warning', 'description-truncated', 'Description looks cut off (ends with an ellipsis)');
   }
-  if (options.minWords !== false && p.wordCount < options.minWords)
+  if (options.minWords !== false && !p.shortByDesign && p.wordCount < options.minWords)
     add('warning', 'thin-content', `Only ${plural(p.wordCount, 'word')} of content (aim for at least ${options.minWords})`);
   if (!p.canonical) add('warning', 'canonical-missing', 'No canonical link');
   if (!p.hasOgImage) add('warning', 'og-image-missing', 'No og:image, so shared links show no preview image');

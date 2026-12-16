@@ -104,6 +104,29 @@ describe('thin-content', () => {
     expect(rulesFor('/', [page('/', { body: `<p>${words(74)}</p><p>${words(75)}</p>` })], { minWords: 150 })).not.toContain('thin-content');
   });
 
+  test('skips a form page, which is short on purpose', () => {
+    const form = '<form><input name="email"><input type="password" name="p"><input type="hidden" name="t"><button>Sign in</button></form>';
+    expect(rulesFor('/login/', [page('/login/', { body: form })], { minWords: 150 })).not.toContain('thin-content');
+  });
+
+  test('still flags a short page whose only form is a one-field signup or sits in the footer', () => {
+    const signup = '<p>Short post.</p><form><input type="email" name="e"><button>Subscribe</button></form>';
+    const footer = '<p>Short post.</p><footer><form><input name="a"><textarea name="b"></textarea></form></footer>';
+    expect(rulesFor('/a/', [page('/a/', { body: signup })], { minWords: 150 })).toContain('thin-content');
+    expect(rulesFor('/b/', [page('/b/', { body: footer })], { minWords: 150 })).toContain('thin-content');
+  });
+
+  test('skips a list of links, such as a tag or archive page', () => {
+    const list = '<ul><li><a href="/a/">First post about cats</a></li><li><a href="/b/">Second post about dogs</a></li></ul>';
+    expect(rulesFor('/tags/pets/', [page('/tags/pets/', { body: list })], { minWords: 150 })).not.toContain('thin-content');
+  });
+
+  test('still flags a short page with a few links in its text, and an empty page', () => {
+    const body = `<p>${words(20)} <a href="/a/">read more here</a></p>`;
+    expect(rulesFor('/a/', [page('/a/', { body })], { minWords: 150 })).toContain('thin-content');
+    expect(rulesFor('/b/', [parsePage('/b/', '<html><body></body></html>')], { minWords: 150 })).toContain('thin-content');
+  });
+
   test('minWords false turns the rule off', () => {
     expect(rulesFor('/', [page('/')], { minWords: false })).not.toContain('thin-content');
   });
