@@ -189,3 +189,32 @@ describe('error pages (AUD-1)', () => {
     expect(rules([broken]).map((i) => i.rule)).toEqual(['title-missing', 'h1-missing', 'lang-missing', 'structured-data-invalid']);
   });
 });
+
+describe('audit.rules and audit.ignore', () => {
+  const bad = (path: string) => parsePage(path, '<html lang="en"><head><title>T</title></head><body><h1>a</h1><h1>b</h1></body></html>');
+  const levels = (o: Partial<AuditOptions>, pages = [bad('/')]) => Object.fromEntries(rules(pages, o).map((i) => [`${i.page} ${i.rule}`, i.level]));
+
+  test('without settings every rule keeps its own level', () => {
+    expect(levels({})).toEqual({ '/ description-missing': 'error', '/ h1-multiple': 'warning' });
+  });
+
+  test('off drops a rule, error and warn change its level', () => {
+    expect(levels({ rules: { 'h1-multiple': 'off' } })).toEqual({ '/ description-missing': 'error' });
+    expect(levels({ rules: { 'h1-multiple': 'error', 'description-missing': 'warn' } })).toEqual({ '/ description-missing': 'warning', '/ h1-multiple': 'error' });
+  });
+
+  test('rules apply to site-wide checks too', () => {
+    const pages = [page('/'), page('/lonely/')];
+    expect(rulesFor('/lonely/', pages)).toEqual(['orphan-page']);
+    expect(rulesFor('/lonely/', pages, { rules: { 'orphan-page': 'off' } })).toEqual([]);
+  });
+
+  test('ignore skips pages by prefix or robots.txt-style pattern, relative to the base', () => {
+    const pages = [bad('/'), bad('/legal/terms/'), bad('/blog/draft-x/'), bad('/café/')];
+    const reported = (ignore: string[]) => [...new Set(rules(pages, { ignore, rules: { 'orphan-page': 'off', 'title-duplicate': 'off' } }).map((i) => i.page))];
+    expect(reported([])).toEqual(['/', '/legal/terms/', '/blog/draft-x/', '/café/']);
+    expect(reported(['/legal/'])).toEqual(['/', '/blog/draft-x/', '/café/']);
+    expect(reported(['/*/draft-*', '/café/'])).toEqual(['/', '/legal/terms/']);
+    expect(reported(['/'])).toEqual([]);
+  });
+});

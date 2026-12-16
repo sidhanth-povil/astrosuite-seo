@@ -1,4 +1,5 @@
 import { z } from 'astro/zod';
+import { RULES, type Rule, type RuleSetting } from './build/audit';
 import { isIndexable, type ContentSignal, type Env } from './robots';
 
 const path = z.string().startsWith('/', { message: 'Paths must start with /' });
@@ -17,6 +18,19 @@ const siteSchema = z.object({
   /** `%s` is replaced with the page title. Default: `%s | <name>`. */
   titleTemplate: z.string().includes('%s', { message: 'titleTemplate must contain %s' }).optional(),
   twitter: z.string().optional(),
+});
+
+const SETTINGS: readonly string[] = ['off', 'warn', 'error'] satisfies RuleSetting[];
+/**
+ * `audit.rules`: rule ids and settings are checked by hand, so the error names the rule (a plain enum inside the
+ * feature union only reports `audit: Invalid input`), the same way with zod 3 and zod 4.
+ */
+const ruleSettings = z.record(z.string(), z.unknown()).superRefine((rules, ctx) => {
+  for (const [rule, setting] of Object.entries(rules)) {
+    const issue = (message: string) => ctx.addIssue({ code: 'custom', path: [rule], message });
+    if (!(RULES as readonly string[]).includes(rule)) issue(`Unknown rule. Rules: ${RULES.join(', ')}`);
+    else if (!SETTINGS.includes(setting as string)) issue(`Must be 'off', 'warn' or 'error'`);
+  }
 });
 
 const off = z.literal(false);
@@ -43,6 +57,8 @@ export const optionsSchema = z.object({
     z.object({
       failOnError: z.boolean().default(false),
       minWords: z.union([z.number().int().positive(), off]).default(150),
+      rules: ruleSettings.default({}),
+      ignore: z.array(robotsValue(path)).default([]),
     }),
   ),
   /** Off unless set: there is no sensible default list of old URLs. */
@@ -83,8 +99,20 @@ export interface SeoOptions {
   llms?: false | { exclude?: string[] | undefined; full?: boolean | undefined } | undefined;
   /** `ignore`: path prefixes relative to the Astro `base` (e.g. `/api/`) whose links are never reported. */
   linkCheck?: false | { failOnBroken?: boolean | undefined; ignore?: string[] | undefined } | undefined;
-  /** `minWords`: warn on pages with fewer visible words (default 150, `false` turns it off). */
-  audit?: false | { failOnError?: boolean | undefined; minWords?: number | false | undefined } | undefined;
+  /**
+   * `minWords`: warn on pages with fewer visible words (default 150, `false` turns it off).
+   * `rules`: per rule, `'off'` to skip it, or `'warn'` / `'error'` to set its level, e.g. `{ 'h1-multiple': 'off' }`.
+   * `ignore`: pages the audit reports nothing on: path prefixes or patterns with `*`, relative to the Astro `base`.
+   */
+  audit?:
+    | false
+    | {
+        failOnError?: boolean | undefined;
+        minWords?: number | false | undefined;
+        rules?: Partial<Record<Rule, RuleSetting>> | undefined;
+        ignore?: string[] | undefined;
+      }
+    | undefined;
   /**
    * Migration guard (off by default): checks that every old URL still has a page or a redirect after the build.
    * `urls` is a list of old URLs/paths, or a sitemap XML or text file path relative to the project root.
@@ -105,7 +133,8 @@ export interface SeoOptions {
 }
 type Parsed = z.output<typeof optionsSchema>;
 
-export interface ResolvedConfig extends Omit<Parsed, 'site' | 'indexable' | 'baseline' | 'report'> {
+export interface ResolvedConfig extends Omit<Parsed, 'site' | 'indexable' | 'baseline' | 'report' | 'audit'> {
+  audit: false | (Omit<Exclude<Parsed['audit'], false>, 'rules'> & { rules: Partial<Record<Rule, RuleSetting>> });
   url?: string | undefined;
   /** Astro `base`, e.g. `/blog`; `/` without one. */
   base: string;
@@ -131,6 +160,8 @@ export function resolveConfig(
   if (!name) throw new Error('[astrosuite-seo] Set `site.name` in the integration options, or `site` in astro.config.');
   return {
     ...features,
+    // `ruleSettings` has checked every rule id and setting; the schema itself only knows them as strings.
+    audit: features.audit as ResolvedConfig['audit'],
     baseline: baseline === false ? false : { ...baseline, update: env.SEO_BASELINE === 'update' },
     report: report === false ? false : { json: report.json, github: report.github ?? env.GITHUB_ACTIONS === 'true' },
     url: astro.site,

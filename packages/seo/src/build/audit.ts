@@ -1,26 +1,34 @@
+import { isDisallowedPath } from '../robots';
 import type { Page } from './html';
 import { isStatusCodePage } from './links';
 import { checkStructuredData } from './structured-data';
 import { canonicalTargets, duplicates, orphanPages } from './site-rules';
 
-export type Rule =
-  | 'title-missing'
-  | 'title-long'
-  | 'description-missing'
-  | 'description-length'
-  | 'description-truncated'
-  | 'h1-missing'
-  | 'h1-multiple'
-  | 'lang-missing'
-  | 'img-alt-missing'
-  | 'img-alt-filename'
-  | 'thin-content'
-  | 'orphan-page'
-  | 'canonical-target'
-  | 'title-duplicate'
-  | 'description-duplicate'
-  | 'structured-data-invalid'
-  | 'structured-data-missing';
+/** Every audit rule id, as used in `audit.rules`, the build log, the baseline file and the CI report. */
+export const RULES = [
+  'title-missing',
+  'title-long',
+  'description-missing',
+  'description-length',
+  'description-truncated',
+  'h1-missing',
+  'h1-multiple',
+  'lang-missing',
+  'img-alt-missing',
+  'img-alt-filename',
+  'thin-content',
+  'orphan-page',
+  'canonical-target',
+  'title-duplicate',
+  'description-duplicate',
+  'structured-data-invalid',
+  'structured-data-missing',
+] as const;
+
+export type Rule = (typeof RULES)[number];
+
+/** A setting in `audit.rules`: `off` drops the rule, `warn` and `error` set its level. */
+export type RuleSetting = 'off' | 'warn' | 'error';
 
 export interface Issue {
   level: 'error' | 'warning';
@@ -41,6 +49,10 @@ export interface AuditOptions {
   base?: string | undefined;
   /** Astro `site` URL, used to tell same-site canonicals apart. */
   site?: string | undefined;
+  /** Per-rule settings; a rule left out keeps its own level. */
+  rules?: Partial<Record<Rule, RuleSetting>> | undefined;
+  /** Pages no issue is reported on: path prefixes or robots.txt-style patterns (`*`, trailing `$`), relative to the base. */
+  ignore?: readonly string[] | undefined;
 }
 
 const TITLE_MAX = 60;
@@ -98,16 +110,30 @@ function checkPage(p: Page, options: AuditOptions): Issue[] {
   return issues;
 }
 
+const LEVEL = { warn: 'warning', error: 'error' } as const;
+
+/** Applies `audit.ignore` and `audit.rules`: drops issues on ignored pages and of rules that are off, and sets configured levels. */
+function configured(issues: Issue[], { rules = {}, ignore = [] }: AuditOptions): Issue[] {
+  // Patterns are matched like robots.txt rules, against the percent-encoded path.
+  const isIgnored = (page: string) => isDisallowedPath(new URL(page, 'http://x').pathname, ignore);
+  return issues.flatMap((issue) => {
+    const setting = rules[issue.rule];
+    if (setting === 'off' || isIgnored(issue.page)) return [];
+    return [setting ? { ...issue, level: LEVEL[setting] } : issue];
+  });
+}
+
 /** SEO checks on indexable pages. `pages` is every built page, noindex ones included. */
 export function auditPages(pages: Page[], options: AuditOptions): Issue[] {
   const indexable = pages.filter((p) => !p.noindex);
   const searchable = indexable.filter((p) => !isStatusCodePage(p.path));
   const base = options.base ?? '/';
-  return [
+  const issues = [
     ...indexable.flatMap((p) => [...checkPage(p, options), ...checkStructuredData(p)]),
     ...orphanPages(pages, base, options.site),
     ...canonicalTargets(pages, base, options.site),
     ...duplicates(searchable, 'title', 'title-duplicate'),
     ...duplicates(searchable, 'description', 'description-duplicate'),
   ];
+  return configured(issues, options);
 }

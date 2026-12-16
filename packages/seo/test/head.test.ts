@@ -20,7 +20,6 @@ describe('buildHead', () => {
       { property: 'og:url', content: 'https://sway.test/about/' },
       { property: 'og:image', content: 'https://sway.test/og.jpg' },
       { property: 'og:site_name', content: 'Sway' },
-      { property: 'og:locale', content: 'en' },
       { name: 'twitter:card', content: 'summary_large_image' },
       { name: 'twitter:site', content: '@sway' },
     ]));
@@ -65,5 +64,16 @@ describe('buildHead', () => {
   test('without an image the card is a plain summary', () => {
     const bare = resolveConfig({ site: { name: 'Sway' } }, { site: 'https://sway.test' }, {});
     expect(buildHead({}, bare, page).meta).toContainEqual({ name: 'twitter:card', content: 'summary' });
+  });
+
+  test('a title with $ patterns is inserted as written', () => {
+    expect(buildHead({ title: 'Save $& more $1' }, config, page).title).toBe('Save $& more $1 | Sway');
+  });
+
+  test('og:locale is written as language_TERRITORY, and left out without a territory', () => {
+    const withLocale = (locale: string) => buildHead({}, resolveConfig({ site: { name: 'S', locale } }, { site: 'https://sway.test' }, {}), page).meta;
+    expect(withLocale('en-US')).toContainEqual({ property: 'og:locale', content: 'en_US' });
+    expect(withLocale('pt_br')).toContainEqual({ property: 'og:locale', content: 'pt_BR' });
+    expect(withLocale('en').find((m) => 'property' in m && m.property === 'og:locale')).toBeUndefined();
   });
 });

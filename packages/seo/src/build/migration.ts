@@ -16,6 +16,8 @@ export interface MigrationProject {
   root: string;
   publicDir: string;
   redirects: string[];
+  /** Patterns of routes with no built file (on-demand pages and endpoints): a path one matches exists. */
+  routes?: readonly RegExp[] | undefined;
 }
 
 export interface MigrationResult {
@@ -205,12 +207,12 @@ function siteInputs({ path }: OldUrl, base: string): string[] {
 }
 
 /** True when the old URL is a built page or file. */
-function isBuilt({ path }: OldUrl, files: ReadonlySet<string>, base: string): boolean {
+function isBuilt({ path }: OldUrl, files: ReadonlySet<string>, base: string, routes: readonly RegExp[] = []): boolean {
   const sitePath = underBase(safeDecode(path), base);
   if (sitePath === undefined) return false;
   const bare = sitePath.replace(/(.)\/$/, '$1');
   const dir = sitePath.replace(/\/index\.html$/, '/');
-  return fileExists(files, sitePath) || fileExists(files, bare) || fileExists(files, dir);
+  return [sitePath, bare, dir].some((form) => fileExists(files, form, routes));
 }
 
 /** Checks every old URL against the built files and the project's redirects. */
@@ -223,7 +225,7 @@ export async function checkMigration(
 ): Promise<MigrationResult> {
   const urls = await loadOldUrls(options.urls, project.root, warn);
   const redirects = await loadRedirects(project, warn);
-  const unbuilt = urls.filter((u) => !isBuilt(u, files, base));
+  const unbuilt = urls.filter((u) => !isBuilt(u, files, base, project.routes));
   const [byHost, bySite] = await Promise.all([
     matchRules(redirects.host, unbuilt.map(hostInputs), warn),
     matchRules(redirects.site, unbuilt.map((u) => siteInputs(u, base)), warn),

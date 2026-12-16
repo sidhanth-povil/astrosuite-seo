@@ -1,7 +1,7 @@
 import sitemap from '@astrojs/sitemap';
 import { fileURLToPath } from 'node:url';
 import type { AstroIntegration, AstroIntegrationLogger } from 'astro';
-import { pageKey, stripBase } from './build/links';
+import { onDemandRoutes, pageKey, stripBase } from './build/links';
 import type { MigrationProject } from './build/migration';
 import { runBuildChecks } from './build/run';
 import { resolveConfig, type ResolvedConfig, type SeoOptions } from './config';
@@ -12,6 +12,8 @@ const VIRTUAL_ID = 'astrosuite-seo:config';
 export default function seo(options: SeoOptions = {}): AstroIntegration {
   let config: ResolvedConfig;
   let project: MigrationProject | undefined;
+  /** Patterns of routes with no built file (rendered on demand, or redirects), read in astro:build:done. */
+  let routes: RegExp[] = [];
   /** Noindex pages found in our astro:build:done, which runs before @astrojs/sitemap's (it is added after us). */
   let noindex = new Set<string>();
   const isNoindex = (page: string) => noindex.has(pageKey(stripBase(new URL(page).pathname, config.base)));
@@ -32,6 +34,9 @@ export default function seo(options: SeoOptions = {}): AstroIntegration {
           injectRoute({ pattern: '/robots.txt', entrypoint: new URL('./routes/robots.txt.ts', import.meta.url), prerender: true });
         }
       },
+      'astro:routes:resolved': ({ routes: resolved }) => {
+        routes = onDemandRoutes(resolved);
+      },
       'astro:config:done': ({ config: astroConfig }) => {
         // The final config, after every integration's updateConfig: redirects are read here, never by running a file.
         project = {
@@ -41,7 +46,7 @@ export default function seo(options: SeoOptions = {}): AstroIntegration {
         };
       },
       'astro:build:done': async ({ dir, logger }) => {
-        noindex = new Set((await runBuildChecks(config, dir, config.base, logger, project)).map(pageKey));
+        noindex = new Set((await runBuildChecks(config, dir, config.base, logger, project && { ...project, routes })).map(pageKey));
       },
     },
   };
@@ -73,5 +78,6 @@ function isDisallowed(page: string, config: ResolvedConfig): boolean {
 
 export { resolveConfig } from './config';
 export type { ResolvedConfig, SeoOptions } from './config';
+export type { Rule, RuleSetting } from './build/audit';
 export { AI_TRAINING_BOTS, buildRobotsTxt, isIndexable } from './robots';
 export type { ContentSignal } from './robots';

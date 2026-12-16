@@ -122,12 +122,12 @@ async function collectProblems(
   if (config.linkCheck !== false) {
     // @astrojs/sitemap writes its files after this hook runs.
     const generated = config.sitemap !== false && config.url ? ['/sitemap-'] : [];
-    const broken = findBrokenLinks(pages, files, [...config.linkCheck.ignore, ...generated], base);
+    const broken = findBrokenLinks(pages, files, [...config.linkCheck.ignore, ...generated], base, project?.routes);
     if (!broken.length) logger.info('No broken internal links.');
     problems.push(...brokenLinkProblems(broken, config.linkCheck.failOnBroken));
   }
   if (config.audit !== false) {
-    const issues = auditPages(pages, { minWords: config.audit.minWords, base, site: config.url });
+    const issues = auditPages(pages, { minWords: config.audit.minWords, rules: config.audit.rules, ignore: config.audit.ignore, base, site: config.url });
     if (!issues.length) logger.info(`SEO audit passed for ${plural(pages.length, 'page')}.`);
     problems.push(...auditProblems(issues, config.audit.failOnError));
   }
