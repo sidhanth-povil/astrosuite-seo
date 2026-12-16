@@ -48,7 +48,7 @@
   },
   "dependencies": {
     "@astrojs/sitemap": "^3.7.7",
-    "node-html-parser": "^9.0.16"
+    "node-html-parser": "^9.0.22"
   },
   "homepage": "https://github.com/sidhanth-povil/astrosuite-seo#readme",
   "bugs": "https://github.com/sidhanth-povil/astrosuite-seo/issues",
