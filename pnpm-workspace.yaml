@@ -10,3 +10,5 @@ allowBuilds:
 # css-what <8.1 has selector-parser advisories (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942 and one more); only fixed selectors reach it here.
 overrides:
   css-what@<8.1.0: ^8.1.0
+  # css-select <7 pulls domutils 3 / dom-serializer 2 (flagged by Aikido); only Astro's svgo reaches it, a dev dependency here.
+  css-select@<7.0.0: ^7.0.0
