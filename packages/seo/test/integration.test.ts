@@ -91,6 +91,22 @@ describe('astrosuite-seo integration', () => {
     expect(xml).not.toContain('/canonical');
   }, 60_000);
 
+  test('the sitemap is written before integrations an adapter adds run, so a copy of the output includes it', async () => {
+    const out = outDir('sitemap-order');
+    let seen = false;
+    // What @astrojs/vercel does: listed first, it adds an integration that copies the built files when the build is done.
+    const adapter = {
+      name: 'adapter',
+      hooks: {
+        'astro:config:setup': ({ updateConfig }: { updateConfig: (config: object) => unknown }) => {
+          updateConfig({ integrations: [{ name: 'copy', hooks: { 'astro:build:done': () => { seen = existsSync(`${out}sitemap-index.xml`); } } }] });
+        },
+      },
+    };
+    await build({ root, outDir: out, site: 'https://example.com', logLevel: 'error', integrations: [adapter, seo({ site: { name: 'Fixture' }, indexable: true })] });
+    expect(seen).toBe(true);
+  }, 60_000);
+
   test('sitemap matches robots.disallow like crawlers do: * wildcards and $ anchors (TG-VAL-1)', async () => {
     const read = await buildFixture('sitemap-wildcard', { indexable: true, robots: { disallow: ['/adm*/', '/*canonical/$'] } });
     const xml = await read('sitemap-0.xml');
