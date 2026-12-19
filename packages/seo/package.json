@@ -48,13 +48,13 @@
     "astro": "^5.0.0 || ^6.0.0 || ^7.0.0"
   },
   "devDependencies": {
-    "@types/node": ">=22",
-    "astro": "^7.4.14",
+    "@types/node": ">=26",
+    "astro": "^7.5.1",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@astrojs/sitemap": "^3.7.7",
+    "@astrojs/sitemap": "^3.7.8",
     "node-html-parser": "^9.0.22"
   },
   "homepage": "https://github.com/sidhanth-povil/astrosuite-seo#readme",
