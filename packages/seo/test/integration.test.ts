@@ -76,7 +76,9 @@ describe('astrosuite-seo integration', () => {
   }, 60_000);
 
   test('a preview build marks every page noindex, with or without <SEO />', async () => {
-    const read = await buildFixture('preview-noindex', { indexable: false, sitemap: false, llms: false, linkCheck: false, audit: false });
+    const read = await buildFixture('preview-noindex', { indexable: false, sitemap: false, llms: false, linkCheck: false, audit: false, report: { json: 'dist/preview-noindex/report.json' } });
+    // With every check off there is nothing to report, and nothing that may replace a committed baseline.
+    await expect(read('report.json')).rejects.toThrow();
     for (const file of ['index.html', 'broken/index.html', 'seo/index.html', 'hidden/index.html']) {
       const html = await read(file);
       expect(html.match(/<meta name="robots" content="noindex/g), file).toHaveLength(1);

@@ -7,7 +7,7 @@
 5. `pnpm changeset` to describe the change for the changelog.
 6. Open a pull request.
 
-The published package is compiled: `pnpm --filter astrosuite-seo build` writes `dist/`, and `pnpm build` and `pnpm dev` do that first, so the playground runs what users get. The tests run on `src`. Relative imports in `.ts` files end in `.js`, which Node needs in the compiled files.
+The published package is compiled: `pnpm --filter astrosuite-seo build` writes `dist/`, and `pnpm build` and `pnpm dev` do that first, so the playground runs what users get. After a change in `src` while `pnpm dev` runs, build the package again. The tests run on `src`. Relative imports in `.ts` files end in `.js`, which Node needs in the compiled files.
 
 Build tests in `test/integration.test.ts` run real Astro builds of the projects in `packages/seo/test/fixtures`; add a page to the one that fits when a feature needs one:
 

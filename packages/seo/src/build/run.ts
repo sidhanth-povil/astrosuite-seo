@@ -201,9 +201,11 @@ export async function runBuildChecks(
 ): Promise<string[]> {
   const logger = singleLineLogger(astroLogger);
   const isAllOff = config.llms === false && config.linkCheck === false && config.audit === false && config.migration === false;
-  if (isAllOff && config.sitemap === false && config.indexable) return [];
+  const isNothingToCheck = isAllOff && config.sitemap === false;
+  if (isNothingToCheck && config.indexable) return [];
   const site = await readSite(dir, config.url, base);
   if (!config.indexable) await markPreviewPages(dir, site.pages);
+  if (isNothingToCheck) return [];
   if (config.baseline !== false && !project) throw new Error('[astrosuite-seo] Baseline mode needs the Astro project paths.');
   if (config.report !== false && config.report.json !== false && !project) {
     throw new Error('[astrosuite-seo] The JSON report needs the Astro project paths.');
