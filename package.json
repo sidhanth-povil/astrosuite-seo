@@ -4,8 +4,8 @@
   "type": "module",
   "packageManager": "pnpm@12.10.1",
   "scripts": {
-    "dev": "pnpm --filter playground dev",
-    "build": "pnpm --filter playground build",
+    "dev": "pnpm --filter astrosuite-seo build && pnpm --filter playground dev",
+    "build": "pnpm --filter astrosuite-seo build && pnpm --filter playground build",
     "test": "pnpm --filter astrosuite-seo test",
     "changeset": "changeset",
     "release": "sh scripts/stage-release.sh"

@@ -1,5 +1,5 @@
-import type { Issue } from './audit';
-import type { Page } from './html';
+import type { Issue } from './audit.js';
+import type { Page } from './html.js';
 
 /** Required properties for Google rich results, checked on top-level JSON-LD entities (and those in `@graph`). */
 

@@ -1,6 +1,6 @@
-import type { Issue, Rule } from './audit';
-import type { Page } from './html';
-import { isStatusCodePage, pageKey, stripBase } from './links';
+import type { Issue, Rule } from './audit.js';
+import type { Page } from './html.js';
+import { isStatusCodePage, pageKey, stripBase } from './links.js';
 
 /** Stand-in origin for resolving relative canonicals when Astro has no `site`. */
 const NO_SITE = 'http://astrosuite.invalid';

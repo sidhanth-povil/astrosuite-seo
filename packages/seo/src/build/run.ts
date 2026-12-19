@@ -2,14 +2,14 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AstroIntegrationLogger } from 'astro';
-import type { ResolvedConfig } from '../config';
-import { PREVIEW_ATTRIBUTE, PREVIEW_ROBOTS } from '../head';
-import { auditPages } from './audit';
-import { openBaseline } from './baseline';
-import { parsePage, type Page } from './html';
-import { findBrokenAnchors, findBrokenImages, findBrokenLinks, resolveHref, type BrokenLink } from './links';
-import { buildLlmsFullTxt, buildLlmsTxt, llmsPages, type LlmsSite } from './llms';
-import { checkMigration, coveredByHostRedirect, type MigrationOptions, type MigrationProject } from './migration';
+import type { ResolvedConfig } from '../config.js';
+import { PREVIEW_ATTRIBUTE, PREVIEW_ROBOTS } from '../head.js';
+import { auditPages } from './audit.js';
+import { openBaseline } from './baseline.js';
+import { parsePage, type Page } from './html.js';
+import { findBrokenAnchors, findBrokenImages, findBrokenLinks, resolveHref, type BrokenLink } from './links.js';
+import { buildLlmsFullTxt, buildLlmsTxt, llmsPages, type LlmsSite } from './llms.js';
+import { checkMigration, coveredByHostRedirect, type MigrationOptions, type MigrationProject } from './migration.js';
 import {
   applyBaseline,
   auditProblems,
@@ -19,8 +19,8 @@ import {
   sectionOf,
   type CheckedProblem,
   type Problem,
-} from './problems';
-import { writeReport } from './report';
+} from './problems.js';
+import { writeReport } from './report.js';
 
 const MAX_LISTED = 20;
 // ponytail: fixed 5 MB threshold for the llms-full.txt size warning; make it an option if someone asks.

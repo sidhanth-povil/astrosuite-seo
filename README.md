@@ -135,8 +135,6 @@ To run only the checks and write no files, turn the generators off:
 seo({ sitemap: false, robots: false, llms: false })
 ```
 
-The package ships as TypeScript source and expects the module resolution Astro's own `tsconfig` presets use (`bundler`). A project set to `node16` or `nodenext` gets type errors from the package's files when it type-checks them.
-
 If the build fails with `failed to resolve import "astrosuite-seo:config"`, a page uses `<SEO />` or `<JsonLd />` but `seo()` is missing from `integrations` in `astro.config`.
 
 ## Features in detail

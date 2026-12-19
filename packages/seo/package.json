@@ -20,33 +20,40 @@
     "llms-txt"
   ],
   "exports": {
-    ".": "./src/index.ts",
-    "./schema": "./src/schema.ts",
-    "./JsonLd.astro": "./src/components/JsonLd.astro",
-    "./SEO.astro": "./src/components/SEO.astro"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./schema": {
+      "types": "./dist/schema.d.ts",
+      "default": "./dist/schema.js"
+    },
+    "./JsonLd.astro": "./dist/components/JsonLd.astro",
+    "./SEO.astro": "./dist/components/SEO.astro"
   },
   "files": [
-    "src",
+    "dist",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
   ],
   "scripts": {
+    "build": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && node -e \"fs.cpSync('src/components','dist/components',{recursive:true});fs.cpSync('src/virtual.d.ts','dist/virtual.d.ts')\"",
     "test": "vitest run",
     "typecheck": "tsc",
-    "prepack": "cp ../../README.md ../../LICENSE .",
+    "prepack": "npm run build && cp ../../README.md ../../LICENSE .",
     "postpack": "rm README.md LICENSE"
   },
   "peerDependencies": {
     "astro": "^5.0.0 || ^6.0.0 || ^7.0.0"
   },
   "devDependencies": {
+    "@types/node": ">=22",
     "astro": "^7.4.14",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@types/node": ">=22",
     "@astrojs/sitemap": "^3.7.7",
     "node-html-parser": "^9.0.22"
   },

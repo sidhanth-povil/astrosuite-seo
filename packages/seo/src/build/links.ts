@@ -1,4 +1,4 @@
-import type { Page } from './html';
+import type { Page } from './html.js';
 
 export interface BrokenLink {
   page: string;

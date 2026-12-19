@@ -1,13 +1,12 @@
-// This package ships as TypeScript source, so a project that type-checks it needs Node's types even when it has none of its own.
-/// <reference types="node" />
 import sitemap from '@astrojs/sitemap';
+import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AstroIntegration, AstroIntegrationLogger } from 'astro';
-import { onDemandRoutes, pageKey, stripBase } from './build/links';
-import type { MigrationProject } from './build/migration';
-import { runBuildChecks } from './build/run';
-import { resolveConfig, type ResolvedConfig, type SeoOptions } from './config';
-import { isDisallowedPath } from './robots';
+import { onDemandRoutes, pageKey, stripBase } from './build/links.js';
+import type { MigrationProject } from './build/migration.js';
+import { runBuildChecks } from './build/run.js';
+import { resolveConfig, type ResolvedConfig, type SeoOptions } from './config.js';
+import { isDisallowedPath } from './robots.js';
 
 const VIRTUAL_ID = 'astrosuite-seo:config';
 
@@ -43,7 +42,7 @@ export default function seo(options: SeoOptions = {}): AstroIntegration {
         updateConfig({ vite: { plugins: [configPlugin(config)] } });
 
         if (config.robots !== false) {
-          injectRoute({ pattern: '/robots.txt', entrypoint: new URL('./routes/robots.txt.ts', import.meta.url), prerender: true });
+          injectRoute({ pattern: '/robots.txt', entrypoint: new URL(`./routes/robots.txt${extname(new URL(import.meta.url).pathname)}`, import.meta.url), prerender: true });
         }
       },
       'astro:routes:resolved': async (params) => {
@@ -93,8 +92,8 @@ function isDisallowed(page: string, config: ResolvedConfig): boolean {
   return isDisallowedPath(new URL(page).pathname, config.robots.disallow);
 }
 
-export { resolveConfig } from './config';
-export type { ResolvedConfig, SeoOptions } from './config';
-export type { Rule, RuleSetting } from './build/audit';
-export { AI_TRAINING_BOTS, buildRobotsTxt, isIndexable } from './robots';
-export type { ContentSignal } from './robots';
+export { resolveConfig } from './config.js';
+export type { ResolvedConfig, SeoOptions } from './config.js';
+export type { Rule, RuleSetting } from './build/audit.js';
+export { AI_TRAINING_BOTS, buildRobotsTxt, isIndexable } from './robots.js';
+export type { ContentSignal } from './robots.js';

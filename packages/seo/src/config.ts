@@ -1,6 +1,6 @@
 import { z } from 'astro/zod';
-import { RULES, type Rule, type RuleSetting } from './build/audit';
-import { isIndexable, undecidedBranch, type ContentSignal, type Env } from './robots';
+import { RULES, type Rule, type RuleSetting } from './build/audit.js';
+import { isIndexable, undecidedBranch, type ContentSignal, type Env } from './robots.js';
 
 const path = z.string().startsWith('/', { message: 'Paths must start with /' });
 /** A robots.txt value: a line break in it would start a directive of its own, and a lone surrogate cannot be percent-encoded. */

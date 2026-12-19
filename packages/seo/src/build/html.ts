@@ -1,6 +1,6 @@
 import { parse, type Node, NodeType, type HTMLElement } from 'node-html-parser';
-import { PREVIEW_ATTRIBUTE } from '../head';
-import { toMarkdown } from './markdown';
+import { PREVIEW_ATTRIBUTE } from '../head.js';
+import { toMarkdown } from './markdown.js';
 
 export interface Page {
   /** Site path, always with a leading slash, e.g. `/about/`. */

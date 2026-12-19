@@ -1,4 +1,4 @@
-import type { ResolvedConfig } from './config';
+import type { ResolvedConfig } from './config.js';
 
 export interface SeoProps {
   /** Page title; the site's titleTemplate is applied. */

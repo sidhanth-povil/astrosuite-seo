@@ -1,6 +1,6 @@
-import { isDisallowedPath } from '../robots';
-import { isStatusCodePage } from './links';
-import type { Page } from './html';
+import { isDisallowedPath } from '../robots.js';
+import { isStatusCodePage } from './links.js';
+import type { Page } from './html.js';
 
 export interface LlmsSite {
   name: string;

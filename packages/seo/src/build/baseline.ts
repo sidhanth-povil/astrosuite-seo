@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import type { AstroIntegrationLogger } from 'astro';
 import { z } from 'astro/zod';
-import { pathInsideRoot, writeFileInside } from './paths';
+import { pathInsideRoot, writeFileInside } from './paths.js';
 
 /** Baseline mode: problems already listed in the baseline file are "known" and never fail the build. */
 export interface BaselineOptions {

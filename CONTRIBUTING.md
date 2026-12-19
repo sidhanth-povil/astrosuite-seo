@@ -3,8 +3,11 @@
 1. `pnpm install`
 2. Make your change in `packages/seo/src`, with a test in `packages/seo/test`.
 3. `pnpm test` and `pnpm --filter astrosuite-seo typecheck` must pass.
-4. `pnpm changeset` to describe the change for the changelog.
-5. Open a pull request.
+4. Host variables in a test (`CF_PAGES`, `VERCEL_ENV`, ...) must be the ones the host's own documentation lists, all of them and no others.
+5. `pnpm changeset` to describe the change for the changelog.
+6. Open a pull request.
+
+The published package is compiled: `pnpm --filter astrosuite-seo build` writes `dist/`, and `pnpm build` and `pnpm dev` do that first, so the playground runs what users get. The tests run on `src`. Relative imports in `.ts` files end in `.js`, which Node needs in the compiled files.
 
 Build tests in `test/integration.test.ts` run real Astro builds of the projects in `packages/seo/test/fixtures`; add a page to the one that fits when a feature needs one:
 

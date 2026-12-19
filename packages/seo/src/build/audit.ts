@@ -1,8 +1,8 @@
-import { isDisallowedPath } from '../robots';
-import type { Page } from './html';
-import { isStatusCodePage } from './links';
-import { checkStructuredData } from './structured-data';
-import { canonicalTargets, duplicates, hreflangIssues, linksToRedirects, orphanPages } from './site-rules';
+import { isDisallowedPath } from '../robots.js';
+import type { Page } from './html.js';
+import { isStatusCodePage } from './links.js';
+import { checkStructuredData } from './structured-data.js';
+import { canonicalTargets, duplicates, hreflangIssues, linksToRedirects, orphanPages } from './site-rules.js';
 
 /** Every audit rule id, as used in `audit.rules`, the build log, the baseline file and the CI report. */
 export const RULES = [

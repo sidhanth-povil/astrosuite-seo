@@ -1,7 +1,7 @@
 import { appendFile } from 'node:fs/promises';
-import { pathInsideRoot, writeFileInside } from './paths';
-import type { CheckedProblem } from './problems';
-import { sectionOf } from './problems';
+import { pathInsideRoot, writeFileInside } from './paths.js';
+import type { CheckedProblem } from './problems.js';
+import { sectionOf } from './problems.js';
 
 /** CI report options, resolved: `json` is a path relative to the project root, or false. */
 export interface ReportOptions {

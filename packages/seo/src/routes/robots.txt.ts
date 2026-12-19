@@ -1,5 +1,5 @@
 import config from 'astrosuite-seo:config';
-import { buildRobotsTxt } from '../robots';
+import { buildRobotsTxt } from '../robots.js';
 
 export const prerender = true;
 
