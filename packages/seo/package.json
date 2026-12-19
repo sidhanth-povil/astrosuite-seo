@@ -50,7 +50,7 @@
   "devDependencies": {
     "@types/node": ">=22",
     "astro": "^7.4.14",
-    "typescript": "^6.0.3",
+    "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   },
   "dependencies": {
