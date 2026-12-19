@@ -8,19 +8,23 @@ import { auditPages } from './audit.js';
 import { openBaseline } from './baseline.js';
 import { parsePage, type Page } from './html.js';
 import { findBrokenAnchors, findBrokenImages, findBrokenLinks, resolveHref, type BrokenLink } from './links.js';
+import { redirectPages } from './landing.js';
 import { buildLlmsFullTxt, buildLlmsTxt, llmsPages, type LlmsSite } from './llms.js';
-import { checkMigration, coveredByHostRedirect, type MigrationOptions, type MigrationProject } from './migration.js';
+import { checkMigration, coveredByHostRedirect, type BuiltSite, type MigrationOptions, type MigrationProject } from './migration.js';
 import {
   applyBaseline,
   auditProblems,
   brokenLinkProblems,
+  deadRedirectProblems,
   failureMessages,
+  homeRedirectProblems,
   migrationProblems,
   sectionOf,
   type CheckedProblem,
   type Problem,
 } from './problems.js';
 import { writeReport } from './report.js';
+import { suggestPages } from './suggest.js';
 
 const MAX_LISTED = 20;
 // ponytail: fixed 5 MB threshold for the llms-full.txt size warning; make it an option if someone asks.
@@ -113,15 +117,18 @@ async function writeLlms(
   }
 }
 
-/** Uncovered old URLs as problems; warns when the list is empty and returns a failure message if that must fail. */
+const withoutSlash = (path: string): string => path.replace(/(.)\/$/, '$1');
+
+/** Uncovered old URLs, and old URLs whose redirect leads nowhere or home, as problems; warns when the list is empty and returns a failure message if that must fail. */
 async function migrationGuard(
   options: MigrationOptions,
   project: MigrationProject,
-  files: Set<string>,
+  { files, pages }: { files: Set<string>; pages: Page[] },
   base: string,
   logger: AstroIntegrationLogger,
+  links: Pick<BuiltSite, 'ignore' | 'url'>,
 ): Promise<{ problems: Problem[]; failure?: string | undefined }> {
-  const { total, missing } = await checkMigration(options, project, files, base, (m) => logger.warn(m));
+  const { total, missing, dead, home } = await checkMigration(options, project, files, base, (m) => logger.warn(m), { ...links, redirectPages: redirectPages(pages, base) });
   const fails = Boolean(options.failOnMissing);
   if (total === 0) {
     // An empty list must not pass as "all covered": CI would go green having checked nothing.
@@ -129,8 +136,11 @@ async function migrationGuard(
     logger.warn(`Migration guard found no old URLs in ${where}, so nothing was checked.`);
     return { problems: [], failure: fails ? `Migration guard: no old URLs found in ${where}` : undefined };
   }
-  if (!missing.length) logger.info(`Migration guard: all ${plural(total, 'old URL')} are covered.`);
-  return { problems: migrationProblems(missing, fails) };
+  if (!missing.length && !dead.length) logger.info(`Migration guard: all ${plural(total, 'old URL')} are covered.`);
+  const prefix = base.replace(/\/$/, '');
+  const found = suggestPages([...missing, ...dead.map((d) => d.path)], pages);
+  const suggestions = new Map([...found].map(([from, to]) => [from, `${prefix}${project.trailingSlash === 'never' ? withoutSlash(to) : to}`]));
+  return { problems: [...migrationProblems(missing, fails, suggestions), ...deadRedirectProblems(dead, suggestions), ...homeRedirectProblems(home)] };
 }
 
 /** The broken links left once those a host redirect file (`_redirects`, `vercel.json`, `netlify.toml`) serves are taken out. */
@@ -140,6 +150,27 @@ async function withoutRedirected(links: BrokenLink[], base: string, project?: Mi
   const paths = links.map((link) => `${prefix}${resolveHref(link.href, link.page, base, site) ?? ''}`);
   const covered = await coveredByHostRedirect(project, paths);
   return links.filter((_, i) => !covered.has(i));
+}
+
+/** An address that means the same in a JavaScript string, an Astro route and a URL. */
+const PLAIN_PATH = /^[\w\-/~]+$/;
+
+/**
+ * The suggested redirects in a form to paste into astro.config, only where they work as printed. With a `base`, Astro reads
+ * both sides differently. The Vercel adapter drops the last slash of the old URL unless `trailingSlash` is `always`, so
+ * the address people have, with the slash, is not redirected.
+ */
+function logSuggestions(logger: AstroIntegrationLogger, problems: readonly CheckedProblem[], base: string, project: MigrationProject | undefined): void {
+  if (base !== '/' || (project?.adapter === '@astrojs/vercel' && project.trailingSlash !== 'always')) return;
+  const pasted = problems
+    .filter((p) => !p.known && p.rule === 'migration-uncovered' && p.suggestion !== undefined && PLAIN_PATH.test(p.page) && PLAIN_PATH.test(p.suggestion))
+    .map((p) => [withoutSlash(p.page), `  '${project?.trailingSlash === 'never' ? withoutSlash(p.page) : p.page}': '${p.suggestion}',`] as const);
+  // `/x` and `/x/` are one route to Astro, which warns when both are listed.
+  const lines = [...new Map(pasted).values()];
+  if (!lines.length) return;
+  logger.info('Suggested `redirects` for astro.config, matched on the words in the address. Check each one before you add it:');
+  lines.slice(0, MAX_LISTED).forEach((line) => logger.info(line));
+  if (lines.length > MAX_LISTED) logger.info(`  ...and ${lines.length - MAX_LISTED} more`);
 }
 
 /** Logs the new problems of each section, at most MAX_LISTED lines per section. */
@@ -181,7 +212,10 @@ async function collectProblems(
   }
   if (config.migration !== false) {
     if (!project) throw new Error('[astrosuite-seo] The migration guard needs the Astro project paths.');
-    const result = await migrationGuard(config.migration, project, files, base, logger);
+    const result = await migrationGuard(config.migration, project, site, base, logger, {
+      ignore: config.linkCheck === false ? [] : config.linkCheck.ignore,
+      url: config.url,
+    });
     problems.push(...result.problems);
     if (result.failure) failures.push(result.failure);
   }
@@ -224,6 +258,7 @@ export async function runBuildChecks(
   const collected = await collectProblems(config, site, base, logger, project);
   const problems = applyBaseline(collected.problems, baseline);
   logProblems(logger, problems);
+  logSuggestions(logger, problems, base, project);
   const failures = [...failureMessages(problems), ...collected.failures];
   const isUpdating = await baseline.finish();
   if (config.report !== false) {

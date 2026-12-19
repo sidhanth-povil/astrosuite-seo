@@ -55,7 +55,7 @@ This is real output from a small site with three pages, plus a list of the old s
 | **SEO audit** | 27 rules: titles, descriptions (including cut-off ones), `<h1>`, `lang`, viewport, canonical, social image, image `alt` (including file names used as alt), thin pages, orphan pages, links to redirects, hreflang, duplicates. Each rule can be turned off or made an error. | Optional `failOnError`, `rules`, `ignore`, thresholds |
 | **Structured data checks** | JSON-LD parsed and checked against Google's rich-result requirements. | Nothing |
 | **Broken-link check** | Every internal link, `#anchor` and image checked against the built site. | Optional `failOnBroken` |
-| **Migration guard** | Old URLs from your previous site must keep a page or a redirect (`_redirects`, `vercel.json`, `netlify.toml`, Astro `redirects`). | Old sitemap or URL list |
+| **Migration guard** | Old URLs from your previous site must keep a page or a redirect (`_redirects`, `vercel.json`, `netlify.toml`, Astro `redirects`). Warns when a redirect ends at a missing page, and suggests the closest page. | Old sitemap or URL list |
 | **Baseline mode** | Adopt on a site with existing issues: only new problems fail the build. | `baseline: {}` |
 | **CI report** | GitHub annotations and a job summary on pull requests, or a JSON report for any CI. | Nothing on GitHub |
 | **robots.txt** | Links the sitemap, blocks paths you list, optional AI training opt-out and Content Signals. | Optional |
@@ -318,7 +318,7 @@ After the build, each indexable page is checked. Every finding has a stable rule
 | `structured-data-invalid` | error | a `<script type="application/ld+json">` block that is not valid JSON |
 | `structured-data-missing` | warning | a JSON-LD entity missing a property Google needs for rich results (see below) |
 
-More rule ids are used in the baseline file and the CI report (annotations, job summary and JSON): `broken-link`, `broken-anchor` and `broken-image` from the [broken-link check](#broken-link-check), and `migration-uncovered` from the [migration guard](#migration-guard), for an old URL with no page and no redirect. Both are warnings, or errors with `linkCheck.failOnBroken` or `migration.failOnMissing`.
+More rule ids are used in the baseline file and the CI report (annotations, job summary and JSON): `broken-link`, `broken-anchor` and `broken-image` from the [broken-link check](#broken-link-check), and three from the [migration guard](#migration-guard): `migration-uncovered` (an old URL with no page and no redirect), `migration-target` (its redirect leads nowhere) and `migration-homepage` (many old URLs redirect to the homepage). They are warnings. With `linkCheck.failOnBroken` the first three are errors, and with `migration.failOnMissing` `migration-uncovered` is.
 
 ```js
 seo({ site, audit: { failOnError: true, minWords: 300 } })
@@ -391,6 +391,17 @@ A redirect for one host (an absolute `from` like `https://old.example.com/blog/*
 
 A redirect source can never hang the build. Matching runs in a worker thread, and a source that takes more than 250 ms to match all the old URLs is stopped and skipped with a warning: `The redirect source "..." in vercel.json took too long to match and was skipped, so it covers no old URL.` A source that is clearly too complex (a repeated group that itself repeats, like `(a+)+`, or more than two `*` / `.*`-style wildcards) is skipped with a warning before it runs, from any of the files above. A skipped source covers no old URL; the other sources still count.
 
+**Where the redirects end.** A redirect only helps when it ends at a real page, so each one is followed, through chains of up to 10 hops and with `:splat` and parameters filled in (a rule that makes the address longer on every hop is given up on):
+
+- one that ends at a page that does not exist, or that loops, is reported as `Old URL leads nowhere: /x/ (its redirect ends at /gone/, which is not a page in this build)`.
+- when more than three old URLs end at the homepage you get one warning, because [Google may treat those as missing pages](https://developers.google.com/search/docs/crawling-indexing/site-move-with-url-changes).
+
+Both are warnings and never fail the build, also with `failOnMissing`: a host can serve paths that are not in the build's files.
+
+What the build cannot prove is not reported: redirects to another domain, rules with conditions (a country, cookie or query string), rewrites (status 200), targets rendered on demand or matched by a `vercel.json` rewrite, `.xml`, `.txt`, `.json` and `.gz` files, targets under `/api/`, `/.netlify/`, `/_vercel/` or `/cdn-cgi/`, and targets outside your Astro `base`. An old URL that a route rendered on demand also matches is not followed either. Functions in `functions/` hide only the paths they are named after. When something that is not read may answer any path, no redirect is reported as leading nowhere: Netlify functions, `_worker.js`, a `main` worker of your own in the wrangler file, `middleware.ts`, `vercel.ts`, `routes`, `cleanUrls` or `proxy` in `vercel.json`, or, on a server, Astro middleware and the i18n `fallback`. If another app serves part of your domain, list its paths in `linkCheck.ignore` and redirects to them are left alone too. The check reads the files and does not run your host, so it can miss a redirect that fails there. For example, Cloudflare matches a trailing slash exactly, and follows a redirect even when a page exists at the same address. Try a few old URLs on a preview deploy before you launch.
+
+**Suggestions.** When a built page has nearly the same words in its address, the report names it (`Closest page: /careers/`), and for old URLs without a page or redirect the log ends with a `redirects` block to paste into `astro.config`. Addresses with a dot, such as `/career.php`, get a suggestion but are not in the block. There is no block when the site has a `base`, or with the Vercel adapter unless `trailingSlash` is `always`: that adapter then does not redirect an old URL that ends in a slash. Nothing is redirected for you. The match uses only the words in the address, so check each one.
+
 Each uncovered path is reported as `Old URL not covered: /x/ (no page and no redirect)`; when everything is covered you get a one-line summary. If no old URLs are found at all (an empty list or file, or a sitemap index whose children were all skipped), you get a warning that nothing was checked. `failOnMissing: true` fails the build instead of only warning, in both cases. Files are only read, never run: `vercel.json` is parsed as JSON, `netlify.toml` with a small line reader, and Astro redirects come from the resolved Astro config. The `urls` file must be inside your project root.
 
 ### Baseline mode
@@ -407,7 +418,7 @@ Create the baseline once, and commit it:
 SEO_BASELINE=update astro build
 ```
 
-This writes every current problem (audit issues including structured data, broken links, uncovered migration URLs) to `seo-baseline.json` in your project root (sorted, so diffs stay readable) and does not fail the build. Change the file with `baseline: { path: 'ci/seo-baseline.json' }`; the path is relative to the project root and must stay inside it, also through symlinks. A symlink at the file itself is followed only when its target is inside the root, even if that target does not exist yet, and the file is replaced through a temporary file and a rename, so it is never written through a symlink.
+This writes every current problem (audit issues including structured data, broken links, uncovered migration URLs, redirects that lead nowhere) to `seo-baseline.json` in your project root (sorted, so diffs stay readable) and does not fail the build. Change the file with `baseline: { path: 'ci/seo-baseline.json' }`; the path is relative to the project root and must stay inside it, also through symlinks. A symlink at the file itself is followed only when its target is inside the root, even if that target does not exist yet, and the file is replaced through a temporary file and a rename, so it is never written through a symlink.
 
 On later builds, problems listed in the baseline are summarised in one line (`12 known issues from seo-baseline.json`) and never fail the build. New problems are reported as usual, and `failOnError`, `failOnBroken` and `failOnMissing` apply to them only. When baseline problems are gone you get `3 baseline issues fixed; update the baseline to lock them in`: run the update command again so they cannot come back unnoticed.
 
@@ -437,7 +448,7 @@ The path is relative to the project root and must stay inside it, also through s
 }
 ```
 
-`totals` counts new problems, except `known`. `key` is the problem's baseline key; an issue that sums up several items (such as images without alt text) also has `keys`, one per item. `level` is `error` for a broken link or uncovered old URL when `failOnBroken` or `failOnMissing` is on. For an uncovered old URL, `page` is the old URL.
+`totals` counts new problems, except `known`. `key` is the problem's baseline key; an issue that sums up several items (such as images without alt text) also has `keys`, one per item. `level` is `error` for a broken link or uncovered old URL when `failOnBroken` or `failOnMissing` is on. For an uncovered old URL, `page` is the old URL, and `suggestion` is the closest page when there is one.
 
 ## Options
 

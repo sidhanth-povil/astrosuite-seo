@@ -158,4 +158,4 @@ test('warns when llms-full.txt is too large for AI tools to read', async () => {
   const config = resolveConfig({ site: { name: 'S' }, linkCheck: false, audit: false }, { site: 'https://x.test' }, {});
   await runBuildChecks(config, pathToFileURL(`${dir}/`), '/', logger);
   expect(warn).toContainEqual(expect.stringMatching(/^llms-full\.txt is 5\.\d MB/));
-});
+}, 30_000); // 1 s on its own, but more than the default 5 s on a busy machine.
