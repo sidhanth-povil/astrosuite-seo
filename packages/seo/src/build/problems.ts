@@ -1,10 +1,11 @@
 import type { Issue } from './audit.js';
 import { numberRepeats, problemKey, type Baseline } from './baseline.js';
+import type { DeadRedirect } from './landing.js';
 import type { BrokenLink } from './links.js';
 
 /** One problem found by the build checks, before the baseline is applied. */
 export interface Problem {
-  /** Audit rule id, `broken-link` or `migration-uncovered`. */
+  /** Audit rule id, or an id of the link check (`broken-link`, ...) or the migration guard (`migration-uncovered`, ...). */
   rule: string;
   level: 'error' | 'warning';
   /** Site path of the page; for `migration-uncovered`, the old URL path. */
@@ -16,6 +17,8 @@ export interface Problem {
   line: string;
   /** True when this problem fails the build (unless it is known from the baseline). */
   fails: boolean;
+  /** For an old URL that leads nowhere: the built page with the closest address. */
+  suggestion?: string | undefined;
 }
 
 export interface CheckedProblem extends Problem {
@@ -36,7 +39,7 @@ export type LinkRule = keyof typeof LINK_RULES;
 
 export const sectionOf = (p: Problem): Section => {
   if (p.rule in LINK_RULES) return 'broken-link';
-  return p.rule === 'migration-uncovered' ? p.rule : 'audit';
+  return p.rule.startsWith('migration-') ? 'migration-uncovered' : 'audit';
 };
 
 export function brokenLinkProblems(links: readonly BrokenLink[], fails: boolean, rule: LinkRule = 'broken-link'): Problem[] {
@@ -77,16 +80,51 @@ export function auditProblems(issues: readonly Issue[], failOnError: boolean): P
   }));
 }
 
-export function migrationProblems(missing: readonly string[], fails: boolean): Problem[] {
+const hint = (suggestion: string | undefined): string => (suggestion === undefined ? '' : `. Closest page: ${suggestion}`);
+
+export function migrationProblems(missing: readonly string[], fails: boolean, suggestions: ReadonlyMap<string, string> = new Map()): Problem[] {
   return missing.map((path) => ({
     rule: 'migration-uncovered',
     level: fails ? 'error' : 'warning',
     page: path,
-    message: 'Old URL not covered (no page and no redirect)',
+    message: `Old URL not covered (no page and no redirect)${hint(suggestions.get(path))}`,
     keys: [problemKey('migration-uncovered', '', path)],
-    line: `Old URL not covered: ${path} (no page and no redirect)`,
+    line: `Old URL not covered: ${path} (no page and no redirect)${hint(suggestions.get(path))}`,
     fails,
+    suggestion: suggestions.get(path),
   }));
+}
+
+/**
+ * Old URLs whose redirect ends at a missing page or never ends. Always a warning: what a host or a later build step
+ * serves is not all in the files this build can read, so a wrong one must not stop a deploy.
+ */
+export function deadRedirectProblems(dead: readonly DeadRedirect[], suggestions: ReadonlyMap<string, string> = new Map()): Problem[] {
+  return dead.map(({ path, end, isLoop }) => {
+    const why = `${isLoop ? `its redirects loop at ${end}` : `its redirect ends at ${end}, which is not a page in this build`}${hint(suggestions.get(path))}`;
+    return {
+      rule: 'migration-target',
+      level: 'warning',
+      page: path,
+      message: `Old URL leads nowhere: ${why}`,
+      keys: [problemKey('migration-target', '', path)],
+      line: `Old URL leads nowhere: ${path} (${why})`,
+      fails: false,
+      suggestion: suggestions.get(path),
+    };
+  });
+}
+
+// ponytail: Google warns about sending "many" old URLs to the homepage and gives no number; make it an option if someone asks.
+const MAX_HOME_REDIRECTS = 3;
+const MAX_NAMED = 3;
+
+/** One warning when many old URLs are sent to the homepage. Never fails the build: a few of them can be right. */
+export function homeRedirectProblems(home: readonly string[]): Problem[] {
+  if (home.length <= MAX_HOME_REDIRECTS) return [];
+  const more = home.length > MAX_NAMED ? ` and ${home.length - MAX_NAMED} more` : '';
+  const message = `${home.length} old URLs redirect to the homepage, which Google may treat as missing pages: ${home.slice(0, MAX_NAMED).join(', ')}${more}`;
+  return [{ rule: 'migration-homepage', level: 'warning', page: '/', message, keys: home.map((path) => problemKey('migration-homepage', '', path)), line: message, fails: false }];
 }
 
 /** Marks problems the baseline knows. Every key is recorded (no short-circuit), or a still-present known item would count as fixed. */

@@ -23,7 +23,7 @@ export interface Totals {
 export interface JsonReport {
   version: number;
   totals: Totals;
-  problems: Array<{ key: string; keys?: readonly string[]; rule: string; level: string; page: string; message: string; known: boolean }>;
+  problems: Array<{ key: string; keys?: readonly string[]; rule: string; level: string; page: string; message: string; known: boolean; suggestion?: string }>;
 }
 
 export interface ReportContext {
@@ -105,6 +105,7 @@ export function jsonReport(problems: readonly CheckedProblem[]): JsonReport {
       page: p.page,
       message: p.message,
       known: p.known,
+      ...(p.suggestion === undefined ? {} : { suggestion: p.suggestion }),
     })),
   };
 }

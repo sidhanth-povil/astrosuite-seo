@@ -2,7 +2,7 @@ import sitemap from '@astrojs/sitemap';
 import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AstroIntegration, AstroIntegrationLogger } from 'astro';
-import { onDemandRoutes, pageKey, stripBase } from './build/links.js';
+import { onDemandPageRoutes, onDemandRoutes, pageKey, stripBase } from './build/links.js';
 import type { MigrationProject } from './build/migration.js';
 import { runBuildChecks } from './build/run.js';
 import { resolveConfig, type ResolvedConfig, type SeoOptions } from './config.js';
@@ -15,6 +15,7 @@ export default function seo(options: SeoOptions = {}): AstroIntegration {
   let project: MigrationProject | undefined;
   /** Patterns of routes with no built file (rendered on demand, or redirects), read in astro:build:done. */
   let routes: RegExp[] = [];
+  let pageRoutes: RegExp[] = [];
   /** Noindex pages found in our astro:build:done, before the sitemap is written. */
   let noindex = new Set<string>();
   /**
@@ -47,21 +48,28 @@ export default function seo(options: SeoOptions = {}): AstroIntegration {
       },
       'astro:routes:resolved': async (params) => {
         routes = onDemandRoutes(params.routes);
+        pageRoutes = onDemandPageRoutes(params.routes);
         await sitemapHooks['astro:routes:resolved']?.(params);
       },
       'astro:config:done': async (params) => {
         const { config: astroConfig } = params;
+        const hasServer = params.buildOutput === 'server';
         await sitemapHooks['astro:config:done']?.(params);
         // The final config, after every integration's updateConfig: redirects are read here, never by running a file.
         project = {
           root: fileURLToPath(astroConfig.root),
           publicDir: fileURLToPath(astroConfig.publicDir),
           redirects: Object.keys(astroConfig.redirects ?? {}),
+          destinations: Object.fromEntries(Object.entries(astroConfig.redirects ?? {}).map(([from, to]) => [from, typeof to === 'string' ? to : to.destination])),
+          serverSrcDir: hasServer ? fileURLToPath(astroConfig.srcDir) : undefined,
+          hasServerFallback: hasServer && Boolean(astroConfig.i18n?.fallback),
+          trailingSlash: astroConfig.trailingSlash,
+          adapter: astroConfig.adapter?.name,
         };
       },
       'astro:build:done': async (params) => {
         const { dir, logger } = params;
-        noindex = new Set((await runBuildChecks(config, dir, config.base, logger, project && { ...project, routes })).map(pageKey));
+        noindex = new Set((await runBuildChecks(config, dir, config.base, logger, project && { ...project, routes, pageRoutes })).map(pageKey));
         await sitemapHooks['astro:build:done']?.({ ...params, logger: logger.fork('@astrojs/sitemap') });
       },
     },

@@ -22,6 +22,8 @@ export interface Page {
   hasOgImage: boolean;
   /** True for a page that only redirects (`<meta http-equiv="refresh">`), as Astro writes for `redirects` in a static build. */
   isRedirect: boolean;
+  /** Where an immediate `<meta http-equiv="refresh">` leads, as written. Not set for a page that is shown first. */
+  redirectTo?: string | undefined;
   links: string[];
   /** `src` of every `<img>` that has one. */
   images: string[];
@@ -120,6 +122,15 @@ const isNoindex = (root: HTMLElement): boolean =>
     content.split(/[\s,]+/).some((token) => NOINDEX_TOKENS.has(token.toLowerCase())),
   );
 
+/** Astro waits 2 seconds for a 302 and 0 for other redirects; a longer wait is a real page, such as a thank-you page. */
+const MAX_REFRESH_SECONDS = 2;
+
+function refreshTarget(root: HTMLElement): string | undefined {
+  const meta = root.querySelectorAll('meta[http-equiv]').find((m) => m.getAttribute('http-equiv')?.trim().toLowerCase() === 'refresh');
+  const [, seconds, to] = /^\s*([\d.]+)\s*[;,]\s*(?:url\s*=\s*)?(.*)$/is.exec(meta?.getAttribute('content') ?? '') ?? [];
+  return Number(seconds) <= MAX_REFRESH_SECONDS ? text(to?.replace(/^(['"])(.*)\1\s*$/s, '$2')) : undefined;
+}
+
 /** `pageUrl` is the page's public URL; with it, relative links in `mainMarkdown` become absolute. */
 export function parsePage(path: string, html: string, pageUrl?: string): Page {
   const root = parse(html, { blockTextElements: RAW_TEXT });
@@ -142,6 +153,7 @@ export function parsePage(path: string, html: string, pageUrl?: string): Page {
     hasViewport: metaContents(root, VIEWPORT).length > 0,
     hasOgImage: root.querySelectorAll('meta[property="og:image"]').some((m) => Boolean(text(m.getAttribute('content')))),
     isRedirect: root.querySelectorAll('meta[http-equiv]').some((m) => m.getAttribute('http-equiv')?.trim().toLowerCase() === 'refresh'),
+    redirectTo: refreshTarget(root),
     links: root.querySelectorAll('a[href]').map((a) => a.getAttribute('href') ?? ''),
     images: root.querySelectorAll('img[src]').map((img) => img.getAttribute('src') ?? ''),
     ids: [...root.querySelectorAll('[id]').map((e) => e.getAttribute('id') ?? ''), ...root.querySelectorAll('a[name]').map((a) => a.getAttribute('name') ?? '')],

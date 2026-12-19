@@ -75,6 +75,11 @@ export function onDemandRoutes(routes: readonly { patternRegex: RegExp; isPreren
   return routes.filter((r) => !r.isPrerendered || r.type === 'redirect').map((r) => r.patternRegex);
 }
 
+/** The same without the redirects: routes that show something. */
+export function onDemandPageRoutes(routes: Parameters<typeof onDemandRoutes>[0]): RegExp[] {
+  return routes.filter((r) => !r.isPrerendered && r.type !== 'redirect').map((r) => r.patternRegex);
+}
+
 /**
  * Internal links that point at no built file.
  * `files` holds every built path: `/faq/` for faq/index.html, `/logo.png` for assets. `routes` are the patterns

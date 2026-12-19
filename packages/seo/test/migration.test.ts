@@ -109,7 +109,7 @@ describe('checkMigration', () => {
 
   test('an old path is covered by a built page or file, trailing-slash tolerant', async () => {
     const result = await checkMigration({ urls: ['/about', '/contact', '/logo.png', '/missing/'] }, project(), files, '/', noop);
-    expect(result).toEqual({ total: 4, missing: ['/missing/'] });
+    expect(result).toEqual({ total: 4, missing: ['/missing/'], dead: [], home: [] });
   });
 
   test('an old path is covered by Astro, _redirects, vercel.json or netlify.toml redirects', async () => {
@@ -118,32 +118,32 @@ describe('checkMigration', () => {
     await writeFile(join(root, 'vercel.json'), JSON.stringify({ redirects: [{ source: '/v/:id', destination: '/' }] }));
     await writeFile(join(root, 'netlify.toml'), '[[redirects]]\nfrom = "/n/*"\nto = "/"\n');
     const urls = ['/blog/hello/', '/shop/a/b', '/v/1', '/n/x', '/lost'];
-    expect(await checkMigration({ urls }, project(), files, '/', noop)).toEqual({ total: 5, missing: ['/lost'] });
+    expect(await checkMigration({ urls }, project(), files, '/', noop)).toEqual({ total: 5, missing: ['/lost'], dead: [{ path: '/shop/a/b', end: '/store/a/b', isLoop: false }], home: ['/v/1', '/n/x'] });
   });
 
   test('page and Astro redirect matching is relative to the Astro base; host redirects see the full path', async () => {
     await mkdir(join(root, 'public'));
     await writeFile(join(root, 'public/_redirects'), '/docs/old /docs/new\n');
     const urls = ['/docs/about/', '/docs/blog/x', '/docs/old', '/about/', '/abcd/about/', '/docsabout/'];
-    expect(await checkMigration({ urls }, project(), files, '/docs', noop)).toEqual({ total: 6, missing: ['/about/', '/abcd/about/', '/docsabout/'] });
+    expect(await checkMigration({ urls }, project(), files, '/docs', noop)).toEqual({ total: 6, missing: ['/about/', '/abcd/about/', '/docsabout/'], dead: [{ path: '/docs/old', end: '/docs/new', isLoop: false }], home: [] });
   });
 
   test('an old .../index.html URL is covered by the built page (MIG-1)', async () => {
     const urls = ['/index.html', '/about/index.html', '/nope/index.html'];
-    expect(await checkMigration({ urls }, project(), files, '/', noop)).toEqual({ total: 3, missing: ['/nope/index.html'] });
+    expect(await checkMigration({ urls }, project(), files, '/', noop)).toEqual({ total: 3, missing: ['/nope/index.html'], dead: [], home: [] });
   });
 
   test('percent-encoded old URLs match decoded pages and redirects; malformed ones are missing (TG-MIG-5)', async () => {
     const urls = ['/caf%C3%A9/', '/blog/%C3%BCber', '/bad%E0%A4%A'];
     const result = await checkMigration({ urls }, project(), new Set(['/', '/café/']), '/', noop);
-    expect(result).toEqual({ total: 3, missing: ['/bad%E0%A4%A'] });
+    expect(result).toEqual({ total: 3, missing: ['/bad%E0%A4%A'], dead: [], home: [] });
   });
 
   test('percent-encoded redirect sources match (MIG-R2)', async () => {
     await mkdir(join(root, 'public'));
     await writeFile(join(root, 'public/_redirects'), '/caf%C3%A9 /cafe 301\n');
     const result = await checkMigration({ urls: ['/caf%C3%A9', '/caf%C3%A9/', '/na%C3%AFve'] }, { ...project(), redirects: ['/na%C3%AFve'] }, files, '/', noop);
-    expect(result).toEqual({ total: 3, missing: [] });
+    expect(result).toEqual({ total: 3, missing: [], dead: ['/caf%C3%A9', '/caf%C3%A9/'].map((path) => ({ path, end: '/cafe', isLoop: false })), home: [] });
   });
 
   test('another domain\'s redirect rules do not cover the new site\'s paths (MIG-R1)', async () => {
@@ -152,7 +152,7 @@ describe('checkMigration', () => {
     await writeFile(join(root, 'netlify.toml'), '[[redirects]]\nfrom = "https://old.example.org/*"\nto = "/"\n');
     const urls = ['/about', '/gone-page/', 'https://www.example.com/old/blog/post', 'https://old.example.net/blog/x', '/blog/y/z', 'https://old.example.org/z', 'https://new.example.org/z'];
     const result = await checkMigration({ urls }, project(), files, '/', noop);
-    expect(result).toEqual({ total: 7, missing: ['/gone-page/', '/old/blog/post', '/blog/y/z', '/z'] });
+    expect(result).toEqual({ total: 7, missing: ['/gone-page/', '/old/blog/post', '/blog/y/z', '/z'], dead: [], home: ['/z'] });
   });
 
   test('an absolute old URL is covered by a host-scoped rule that nothing else covers (TG-VAL-MIG-4)', async () => {
@@ -161,14 +161,14 @@ describe('checkMigration', () => {
     await writeFile(join(root, 'vercel.json'), JSON.stringify({ redirects: [{ source: '/v/:p', has: [{ type: 'host', value: 'old.example.net' }], destination: '/' }] }));
     const urls = ['https://old.example.net/legacy/x', '/legacy/y', 'https://old.example.net/v/1', '/v/2'];
     const result = await checkMigration({ urls }, { ...project(), redirects: [] }, files, '/', noop);
-    expect(result).toEqual({ total: 4, missing: ['/legacy/y', '/v/2'] });
+    expect(result).toEqual({ total: 4, missing: ['/legacy/y', '/v/2'], dead: [], home: ['/legacy/x', '/v/1'] });
   });
 
   test('a vercel.json source that cannot be read warns instead of failing (MIG-V1)', async () => {
     await writeFile(join(root, 'vercel.json'), JSON.stringify({ redirects: [{ source: '/:path((?!api/).*)', destination: '/new/:path' }, { source: '/(a' }] }));
     const warnings: string[] = [];
     const result = await checkMigration({ urls: ['/a', '/api/x'] }, project(), files, '/', (m) => warnings.push(m));
-    expect(result).toEqual({ total: 2, missing: ['/api/x'] });
+    expect(result).toEqual({ total: 2, missing: ['/api/x'], dead: [], home: [] });
     expect(warnings).toEqual([expect.stringContaining('Skipped vercel.json redirect source "/(a"')]);
   });
 
@@ -177,7 +177,7 @@ describe('checkMigration', () => {
     await writeFile(join(root, 'vercel.json'), JSON.stringify({ redirects: sources.map((source) => ({ source, destination: '/' })) }));
     const urls = ['/a/x', '/a/x/y', '/b', '/b/x/y', '/c/x/y', '/c', '/d/x/y', '/e/x', '/e/api/x', '/f/12', '/f/ab'];
     const result = await checkMigration({ urls }, { ...project(), redirects: [] }, files, '/', noop);
-    expect(result).toEqual({ total: 11, missing: ['/a/x/y', '/c', '/e/api/x', '/f/ab'] });
+    expect(result).toEqual({ total: 11, missing: ['/a/x/y', '/c', '/e/api/x', '/f/ab'], dead: [], home: ['/a/x', '/b', '/b/x/y', '/c/x/y', '/d/x/y', '/e/x', '/f/12'] });
   });
 
   test('a redirect source that takes too long to match is skipped with a warning; the others still match (SEC-7)', async () => {
@@ -189,7 +189,7 @@ describe('checkMigration', () => {
     const start = performance.now();
     const result = await checkMigration({ urls: [letters, digits, '/ok/x', '/lost'] }, project(), files, '/', (m) => warnings.push(m));
     expect(performance.now() - start).toBeLessThan(5000);
-    expect(result).toEqual({ total: 4, missing: [letters, digits, '/lost'] });
+    expect(result).toEqual({ total: 4, missing: [letters, digits, '/lost'], dead: [], home: ['/ok/x'] });
     expect(warnings).toEqual(slow.map((s) => expect.stringContaining(`"${s}" in vercel.json took too long to match and was skipped`)));
   });
 
@@ -199,7 +199,7 @@ describe('checkMigration', () => {
     const warnings: string[] = [];
     const redirects = ['/[...a]/m/[...b]/n/[...c]'];
     const result = await checkMigration({ urls: ['/a/1/b/2/c/3', '/ok/1', '/1/m/2/n/3'] }, { ...project(), redirects }, files, '/', (m) => warnings.push(m));
-    expect(result).toEqual({ total: 3, missing: ['/a/1/b/2/c/3', '/1/m/2/n/3'] });
+    expect(result).toEqual({ total: 3, missing: ['/a/1/b/2/c/3', '/1/m/2/n/3'], dead: [], home: [] });
     expect(warnings).toEqual([
       expect.stringContaining('Skipped _redirects redirect source "/a/*/b/*/c/*": it is too complex'),
       expect.stringContaining('Skipped astro.config redirects redirect source "/[...a]/m/[...b]/n/[...c]": it is too complex'),
