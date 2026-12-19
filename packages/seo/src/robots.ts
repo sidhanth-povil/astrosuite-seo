@@ -1,17 +1,39 @@
 export type Env = Record<string, string | undefined>;
 
 /**
- * False on known host preview builds (Cloudflare Pages, Vercel, Netlify, Render, AWS Amplify),
- * so preview URLs never get indexed. True everywhere else. `SEO_INDEXABLE=true|false` decides on any host.
+ * The branch being built on Cloudflare (Pages or Workers Builds), and the production branch when it is known.
+ * Cloudflare does not tell a build which branch is the production one, so it comes from the `productionBranch` option
+ * (or a `CF_PAGES_PRODUCTION_BRANCH` variable the user sets).
  */
-export function isIndexable(env: Env): boolean {
+function cloudflareBranches(env: Env, productionBranch?: string): { branch?: string | undefined; production?: string | undefined } {
+  if (env.CF_PAGES) return { branch: env.CF_PAGES_BRANCH, production: productionBranch ?? (env.CF_PAGES_PRODUCTION_BRANCH || undefined) };
+  if (env.WORKERS_CI) return { branch: env.WORKERS_CI_BRANCH, production: productionBranch };
+  return {};
+}
+
+const USUAL_PRODUCTION = new Set(['main', 'master']);
+
+/**
+ * The branch of a Cloudflare build that may be a preview, when nothing says so for sure. It is not guessed: a live site
+ * can deploy from any branch, and treating one as a preview would take it out of search.
+ */
+export function undecidedBranch(env: Env, productionBranch?: string): string | undefined {
+  if (env.SEO_INDEXABLE) return undefined;
+  const { branch, production } = cloudflareBranches(env, productionBranch);
+  return branch && !production && !USUAL_PRODUCTION.has(branch) ? branch : undefined;
+}
+
+/**
+ * False on known host preview builds (Vercel, Netlify, Render, AWS Amplify, and Cloudflare when the production branch
+ * is known), so preview URLs never get indexed. True everywhere else. `SEO_INDEXABLE=true|false` decides on any host.
+ */
+export function isIndexable(env: Env, productionBranch?: string): boolean {
   if (env.SEO_INDEXABLE) {
     if (env.SEO_INDEXABLE !== 'true' && env.SEO_INDEXABLE !== 'false') throw new Error('[astrosuite-seo] SEO_INDEXABLE must be "true" or "false".');
     return env.SEO_INDEXABLE === 'true';
   }
-  if (env.CF_PAGES && env.CF_PAGES_BRANCH && env.CF_PAGES_PRODUCTION_BRANCH) {
-    return env.CF_PAGES_BRANCH === env.CF_PAGES_PRODUCTION_BRANCH;
-  }
+  const { branch, production } = cloudflareBranches(env, productionBranch);
+  if (branch && production) return branch === production;
   if (env.VERCEL_ENV) return env.VERCEL_ENV === 'production';
   if (env.NETLIFY && env.CONTEXT) return env.CONTEXT === 'production';
   if (env.RENDER && env.IS_PULL_REQUEST === 'true') return false;

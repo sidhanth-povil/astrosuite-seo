@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { buildRobotsTxt, isDisallowedPath, isIndexable } from '../src/robots';
+import { buildRobotsTxt, isDisallowedPath, isIndexable, undecidedBranch } from '../src/robots';
 
 describe('isIndexable', () => {
   test('is not indexable on Render and AWS Amplify pull request previews', () => {
@@ -19,6 +19,32 @@ describe('isIndexable', () => {
 
   test('is indexable on the Cloudflare Pages production branch', () => {
     expect(isIndexable({ CF_PAGES: '1', CF_PAGES_BRANCH: 'main', CF_PAGES_PRODUCTION_BRANCH: 'main' })).toBe(true);
+  });
+
+  // The variables Cloudflare really sets, from its docs. It never says which branch is the production one.
+  const pages = (branch: string) => ({ CF_PAGES: '1', CF_PAGES_BRANCH: branch, CF_PAGES_COMMIT_SHA: 'abc', CF_PAGES_URL: 'https://abc.site.pages.dev' });
+  const workers = (branch: string) => ({ WORKERS_CI: '1', WORKERS_CI_BRANCH: branch, WORKERS_CI_COMMIT_SHA: 'abc', WORKERS_CI_BUILD_UUID: 'u' });
+
+  test.each([['Cloudflare Pages', pages], ['Cloudflare Workers Builds', workers]])('%s: productionBranch decides', (_, env) => {
+    expect(isIndexable(env('feat/x'), 'main')).toBe(false);
+    expect(isIndexable(env('main'), 'main')).toBe(true);
+    expect(isIndexable(env('feat/home'), 'feat/home')).toBe(true);
+  });
+
+  test.each([['Cloudflare Pages', pages], ['Cloudflare Workers Builds', workers]])('%s: an unknown production branch is never guessed', (_, env) => {
+    // A live site can deploy from any branch: guessing "preview" would take it out of search.
+    expect(isIndexable(env('feat/x'))).toBe(true);
+    expect(undecidedBranch(env('feat/x'))).toBe('feat/x');
+    expect(undecidedBranch(env('main'))).toBeUndefined();
+    expect(undecidedBranch(env('master'))).toBeUndefined();
+    expect(undecidedBranch(env('feat/x'), 'main')).toBeUndefined();
+    expect(undecidedBranch({ ...env('feat/x'), SEO_INDEXABLE: 'true' })).toBeUndefined();
+  });
+
+  test('productionBranch does not change hosts that name their previews', () => {
+    expect(isIndexable({ VERCEL_ENV: 'preview' }, 'main')).toBe(false);
+    expect(isIndexable({}, 'main')).toBe(true);
+    expect(undecidedBranch({ VERCEL_ENV: 'preview' })).toBeUndefined();
   });
 
   test('is not indexable on Vercel preview, indexable on Vercel production', () => {

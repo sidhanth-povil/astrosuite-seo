@@ -47,7 +47,9 @@ describe('buildHead', () => {
   test('noindex comes from the page prop or a preview build', () => {
     expect(buildHead({ noindex: true }, config, page).meta).toContainEqual({ name: 'robots', content: 'noindex, nofollow' });
     const preview = { ...config, indexable: false };
-    expect(buildHead({}, preview, page).meta).toContainEqual({ name: 'robots', content: 'noindex, nofollow' });
+    expect(buildHead({}, preview, page).meta).toContainEqual({ name: 'robots', content: 'noindex, nofollow', 'data-astrosuite-preview': '' });
+    // The page's own noindex stays recognisable on a preview.
+    expect(buildHead({ noindex: true }, preview, page).meta).toContainEqual({ name: 'robots', content: 'noindex, nofollow' });
     expect(buildHead({}, config, page).meta).not.toContainEqual({ name: 'robots', content: 'noindex, nofollow' });
   });
 

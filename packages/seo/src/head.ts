@@ -23,7 +23,14 @@ export interface SeoProps {
   article?: { publishedTime?: Date | string; modifiedTime?: Date | string; authors?: string[]; tags?: string[] };
 }
 
-export type MetaTag = { name: string; content: string } | { property: string; content: string };
+/**
+ * Marks a `noindex` that is only there because this is a preview build, so the checks still read the page as production
+ * would. Without it every page of a preview looks hidden on purpose, and the audit skips them all.
+ */
+export const PREVIEW_ATTRIBUTE = 'data-astrosuite-preview';
+export const PREVIEW_ROBOTS = { name: 'robots', content: 'noindex, nofollow', [PREVIEW_ATTRIBUTE]: '' } as const;
+
+export type MetaTag = { name: string; content: string; [PREVIEW_ATTRIBUTE]?: '' } | { property: string; content: string };
 
 export interface Head {
   title: string;
@@ -56,7 +63,8 @@ export function buildHead(props: SeoProps, config: ResolvedConfig, pageUrl: URL)
   const property = (p: string, content?: string) => content && meta.push({ property: p, content });
 
   name('description', description);
-  if (props.noindex || !config.indexable) name('robots', 'noindex, nofollow');
+  if (props.noindex) name('robots', 'noindex, nofollow');
+  else if (!config.indexable) meta.push(PREVIEW_ROBOTS);
   else if (props.maxImagePreview !== false) name('robots', `max-image-preview:${props.maxImagePreview ?? 'large'}`);
 
   property('og:title', props.title ?? site.name);

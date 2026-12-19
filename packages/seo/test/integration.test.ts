@@ -75,6 +75,30 @@ describe('astrosuite-seo integration', () => {
     expect(await read('robots.txt')).toBe('User-agent: *\nDisallow: /\n');
   }, 60_000);
 
+  test('a preview build marks every page noindex, with or without <SEO />', async () => {
+    const read = await buildFixture('preview-noindex', { indexable: false, sitemap: false, llms: false, linkCheck: false, audit: false });
+    for (const file of ['index.html', 'broken/index.html', 'seo/index.html', 'hidden/index.html']) {
+      const html = await read(file);
+      expect(html.match(/<meta name="robots" content="noindex/g), file).toHaveLength(1);
+      expect(html.indexOf('noindex'), file).toBeLessThan(html.indexOf('</head>'));
+    }
+  }, 60_000);
+
+  test('a preview build reports the same problems, sitemap and llms.txt as production', async () => {
+    const production = await buildFixture('same-production', { indexable: true, report: { json: 'dist/same-production/report.json' } });
+    const preview = await buildFixture('same-preview', { indexable: false, report: { json: 'dist/same-preview/report.json' } });
+    const report = JSON.parse(await preview('report.json'));
+    expect(report).toEqual(JSON.parse(await production('report.json')));
+    expect(report.problems).toContainEqual(expect.objectContaining({ page: '/seo/', rule: 'thin-content' }));
+    expect(report.problems.map((p: { page: string }) => p.page)).not.toContain('/hidden/');
+    expect(await preview('sitemap-0.xml')).toBe(await production('sitemap-0.xml'));
+    expect(await preview('llms.txt')).toBe(await production('llms.txt'));
+  }, 60_000);
+
+  test('failOnError fails a preview build too', async () => {
+    await expect(buildFixture('preview-fails', { indexable: false, audit: { failOnError: true } })).rejects.toThrow(/SEO error/);
+  }, 60_000);
+
   test('writes a sitemap that leaves out disallowed paths', async () => {
     const read = await buildFixture('sitemap', { indexable: true, robots: { disallow: ['/admin/'] } });
     const xml = await read('sitemap-0.xml');

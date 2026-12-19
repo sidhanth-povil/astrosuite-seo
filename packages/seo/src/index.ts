@@ -31,6 +31,11 @@ export default function seo(options: SeoOptions = {}): AstroIntegration {
       'astro:config:setup': ({ config: astroConfig, injectRoute, updateConfig, logger }) => {
         config = resolveConfig(options, { site: astroConfig.site, base: astroConfig.base }, process.env);
         if (!config.indexable) logger.info('Preview build detected: pages are marked noindex.');
+        if (config.undecidedBranch) {
+          logger.warn(
+            `Cloudflare does not say whether branch "${config.undecidedBranch.replace(/\s+/g, ' ')}" is your live site or a preview, so this build stays indexable. Set \`productionBranch\` in the options of seo().`,
+          );
+        }
 
         // A site that already lists @astrojs/sitemap keeps its own, with its own options: two would write the files twice.
         const hasOwnSitemap = astroConfig.integrations.some((i) => i.name === '@astrojs/sitemap');

@@ -5,7 +5,9 @@ export interface BrokenLink {
   href: string;
 }
 
-const SKIP = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i;
+/** Stand-in host for a site without a URL: only relative links resolve to it. */
+const NO_SITE = 'http://astrosuite.invalid';
+const HTTP = /^https?:$/;
 
 /** Strips the site base from a URL pathname, e.g. `/blog/faq/` with base `/blog` gives `/faq/`. */
 export function stripBase(pathname: string, base = '/'): string {
@@ -19,11 +21,26 @@ export function stripBase(pathname: string, base = '/'): string {
   }
 }
 
-/** Site path an internal link on `pagePath` points at, or undefined for external, mailto, hash-only and similar links, and links outside the base. */
-export function resolveHref(href: string, pagePath: string, base = '/'): string | undefined {
-  if (!href || SKIP.test(href)) return undefined;
+function parseUrl(href: string, pageUrl: string): URL | undefined {
+  try {
+    return new URL(href, pageUrl);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Site path an internal link on `pagePath` points at, or undefined for external, mailto, hash-only, unreadable and
+ * similar links, and links outside the base. With `site`, an absolute link to the site's own host is internal too.
+ */
+export function resolveHref(rawHref: string, pagePath: string, base = '/', site?: string): string | undefined {
+  const href = rawHref.trim();
+  if (!href || href.startsWith('#')) return undefined;
   const prefix = base.replace(/\/$/, '');
-  const { pathname } = new URL(href, `http://x${prefix}${pagePath}`);
+  const { origin, host } = new URL(site ?? NO_SITE);
+  const url = parseUrl(href, `${origin}${prefix}${pagePath}`);
+  if (!url || url.host !== host || !HTTP.test(url.protocol)) return undefined;
+  const { pathname } = url;
   // A link that leaves the base goes to another site on the same domain: nothing built here can prove or disprove it.
   if (prefix && pathname !== prefix && !pathname.startsWith(`${prefix}/`)) return undefined;
   return stripBase(pathname, base);
@@ -63,12 +80,12 @@ export function onDemandRoutes(routes: readonly { patternRegex: RegExp; isPreren
  * `files` holds every built path: `/faq/` for faq/index.html, `/logo.png` for assets. `routes` are the patterns
  * of routes with no built file (see `onDemandRoutes`).
  */
-export function findBrokenLinks(pages: Page[], files: Set<string>, ignore: string[], base = '/', routes: readonly RegExp[] = []): BrokenLink[] {
+export function findBrokenLinks(pages: Page[], files: Set<string>, ignore: string[], base = '/', routes: readonly RegExp[] = [], site?: string): BrokenLink[] {
   const exists = (path: string) => fileExists(files, path, routes);
 
   return pages.flatMap((page) =>
     page.links
-      .map((href) => ({ href, path: resolveHref(href, page.path, base) }))
+      .map((href) => ({ href, path: resolveHref(href, page.path, base, site) }))
       .filter((link): link is { href: string; path: string } => link.path !== undefined)
       .filter(({ path }) => !ignore.some((p) => path.startsWith(p)) && !exists(path))
       .map(({ href }) => ({ page: page.path, href })),
@@ -76,10 +93,10 @@ export function findBrokenLinks(pages: Page[], files: Set<string>, ignore: strin
 }
 
 /** Internal `<img src>` that point at no built file. `srcset` is not read. */
-export function findBrokenImages(pages: Page[], files: Set<string>, ignore: string[], base = '/', routes: readonly RegExp[] = []): BrokenLink[] {
+export function findBrokenImages(pages: Page[], files: Set<string>, ignore: string[], base = '/', routes: readonly RegExp[] = [], site?: string): BrokenLink[] {
   return pages.flatMap((page) =>
     page.images
-      .map((href) => ({ href, path: resolveHref(href, page.path, base) }))
+      .map((href) => ({ href, path: resolveHref(href, page.path, base, site) }))
       .filter(({ path }) => path !== undefined && !ignore.some((p) => path.startsWith(p)) && !fileExists(files, path, routes))
       .map(({ href }) => ({ page: page.path, href })),
   );
@@ -101,15 +118,16 @@ function decodeFragment(fragment: string): string {
  * Links whose `#fragment` matches no `id` (or `<a name>`) on the page they point at. Only links to built HTML pages
  * are checked: a missing page is a broken link already, and a page rendered on demand cannot be read here.
  */
-export function findBrokenAnchors(pages: Page[], base = '/'): BrokenLink[] {
+export function findBrokenAnchors(pages: Page[], base = '/', site?: string): BrokenLink[] {
   const idsOf = new Map(pages.map((p) => [pageKey(p.path), new Set(p.ids)]));
   return pages.flatMap((page) =>
-    page.links.flatMap((href) => {
+    page.links.flatMap((rawHref) => {
+      const href = rawHref.trim();
       const hash = href.indexOf('#');
       if (hash === -1) return [];
       const fragment = decodeFragment(href.slice(hash + 1));
       if (NOT_AN_ID.test(fragment)) return [];
-      const path = hash === 0 ? page.path : resolveHref(href, page.path, base);
+      const path = hash === 0 ? page.path : resolveHref(href, page.path, base, site);
       const ids = path === undefined ? undefined : idsOf.get(pageKey(path));
       return ids && !ids.has(fragment) ? [{ page: page.path, href }] : [];
     }),
