@@ -132,6 +132,14 @@ describe('resolveConfig', () => {
     expect(() => audit({ descriptionMin: 200 })).toThrow(/audit\.descriptionMin: .*descriptionMax/);
   });
 
+  test('productionBranch is passed to the host detection and must not be empty', () => {
+    const env = { CF_PAGES: '1', CF_PAGES_BRANCH: 'feat/x' };
+    expect(resolveConfig({ productionBranch: 'main' }, astro, env).indexable).toBe(false);
+    expect(resolveConfig({ productionBranch: 'feat/x' }, astro, env).indexable).toBe(true);
+    expect(resolveConfig({ productionBranch: 'main', indexable: true }, astro, env).indexable).toBe(true);
+    expect(() => resolveConfig({ productionBranch: '' }, astro, env)).toThrow(/productionBranch/);
+  });
+
   test('SEO_INDEXABLE overrides host detection, and the indexable option overrides both', () => {
     const preview = { VERCEL_ENV: 'preview' };
     const indexable = (env: Record<string, string>, o: object = {}) => resolveConfig({ site: { name: 'Example' }, ...o }, astro, env).indexable;

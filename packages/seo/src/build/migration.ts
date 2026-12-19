@@ -1,9 +1,9 @@
 import { access, readFile, realpath } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
-import { fileExists } from './links';
-import { pathInsideRoot } from './paths';
-import { matchRules, type RedirectRule } from './match-worker';
-import { astroRedirectPattern, parseNetlifyToml, parseRedirectsFile, parseVercelJson, slashForms } from './redirects';
+import { fileExists } from './links.js';
+import { pathInsideRoot } from './paths.js';
+import { matchRules, type RedirectRule } from './match-worker.js';
+import { astroRedirectPattern, parseNetlifyToml, parseRedirectsFile, parseVercelJson, slashForms } from './redirects.js';
 
 /** Old URLs (or a project file listing them) that must still resolve after the move to Astro. */
 export interface MigrationOptions {

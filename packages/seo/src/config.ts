@@ -1,6 +1,6 @@
 import { z } from 'astro/zod';
-import { RULES, type Rule, type RuleSetting } from './build/audit';
-import { isIndexable, type ContentSignal, type Env } from './robots';
+import { RULES, type Rule, type RuleSetting } from './build/audit.js';
+import { isIndexable, undecidedBranch, type ContentSignal, type Env } from './robots.js';
 
 const path = z.string().startsWith('/', { message: 'Paths must start with /' });
 /** A robots.txt value: a line break in it would start a directive of its own, and a lone surrogate cannot be percent-encoded. */
@@ -41,6 +41,8 @@ export const optionsSchema = z.object({
   site: z.preprocess((v) => v ?? {}, siteSchema),
   /** Force indexing on or off. Default: off on host preview builds, on otherwise. */
   indexable: z.boolean().optional(),
+  /** Needed on Cloudflare, which does not tell a build which branch is the production one. */
+  productionBranch: z.string().min(1).optional(),
   robots: feature(
     z.object({
       disallow: z.array(robotsValue(path)).default([]),
@@ -99,10 +101,15 @@ export interface SeoOptions {
     twitter?: string | undefined;
   } | undefined;
   /**
-   * Force indexing on or off. Default: off on Cloudflare Pages, Vercel, Netlify, Render and AWS Amplify preview builds,
-   * on otherwise. On any other host, set the `SEO_INDEXABLE` environment variable to `false` for preview builds.
+   * Force indexing on or off. Default: off on Vercel, Netlify, Render and AWS Amplify preview builds, and on Cloudflare
+   * builds of another branch than `productionBranch`; on otherwise. On any other host, set the `SEO_INDEXABLE` environment variable to `false` for preview builds.
    */
   indexable?: boolean | undefined;
+  /**
+   * The branch your live site is deployed from, e.g. `main`. Set it on Cloudflare Pages and Workers Builds, so builds of
+   * any other branch are treated as previews. Other hosts say themselves whether a build is a preview.
+   */
+  productionBranch?: string | undefined;
   /**
    * `contentSignal` adds a contentsignals.org `Content-Signal` line, e.g. `{ search: true, aiTrain: false }`.
    * `blockAiTraining` disallows training-only AI crawlers (default `false`); search and answer bots stay allowed.
@@ -182,7 +189,7 @@ function specificIssues(issue: OptionIssue): readonly OptionIssue[] {
   return depth(deepest) > issue.path.length ? deepest : [issue];
 }
 
-export interface ResolvedConfig extends Omit<Parsed, 'site' | 'indexable' | 'baseline' | 'report' | 'audit'> {
+export interface ResolvedConfig extends Omit<Parsed, 'site' | 'indexable' | 'productionBranch' | 'baseline' | 'report' | 'audit'> {
   audit: false | (Omit<Exclude<Parsed['audit'], false>, 'rules'> & { rules: Partial<Record<Rule, RuleSetting>> });
   url?: string | undefined;
   /** Astro `base`, e.g. `/blog`; `/` without one. */
@@ -191,6 +198,8 @@ export interface ResolvedConfig extends Omit<Parsed, 'site' | 'indexable' | 'bas
   baseline: false | { path: string; update: boolean };
   report: false | { json: string | false; github: boolean };
   indexable: boolean;
+  /** A Cloudflare branch that may be a preview, when `productionBranch` is not set (see `undecidedBranch`). */
+  undecidedBranch?: string | undefined;
   site: Parsed['site'] & { name: string; titleTemplate: string };
 }
 
@@ -207,7 +216,7 @@ export function resolveConfig(
       .join('\n');
     throw new Error(`[astrosuite-seo] Invalid options:\n${issues}`);
   }
-  const { site, indexable, baseline, report, ...features } = result.data;
+  const { site, indexable, productionBranch, baseline, report, ...features } = result.data;
   const name = site.name ?? (astro.site ? new URL(astro.site).hostname : undefined);
   if (!name) throw new Error('[astrosuite-seo] Set `site.name` in the integration options, or `site` in astro.config.');
   return {
@@ -218,7 +227,8 @@ export function resolveConfig(
     report: report === false ? false : { json: report.json, github: report.github ?? env.GITHUB_ACTIONS === 'true' },
     url: astro.site,
     base: astro.base ?? '/',
-    indexable: indexable ?? isIndexable(env),
+    indexable: indexable ?? isIndexable(env, productionBranch),
+    undecidedBranch: indexable === undefined ? undecidedBranch(env, productionBranch) : undefined,
     site: { ...site, name, titleTemplate: site.titleTemplate ?? `%s | ${name}` },
   };
 }

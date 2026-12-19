@@ -2,13 +2,14 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AstroIntegrationLogger } from 'astro';
-import type { ResolvedConfig } from '../config';
-import { auditPages } from './audit';
-import { openBaseline } from './baseline';
-import { parsePage, type Page } from './html';
-import { findBrokenAnchors, findBrokenImages, findBrokenLinks, resolveHref, type BrokenLink } from './links';
-import { buildLlmsFullTxt, buildLlmsTxt, llmsPages, type LlmsSite } from './llms';
-import { checkMigration, coveredByHostRedirect, type MigrationOptions, type MigrationProject } from './migration';
+import type { ResolvedConfig } from '../config.js';
+import { PREVIEW_ATTRIBUTE, PREVIEW_ROBOTS } from '../head.js';
+import { auditPages } from './audit.js';
+import { openBaseline } from './baseline.js';
+import { parsePage, type Page } from './html.js';
+import { findBrokenAnchors, findBrokenImages, findBrokenLinks, resolveHref, type BrokenLink } from './links.js';
+import { buildLlmsFullTxt, buildLlmsTxt, llmsPages, type LlmsSite } from './llms.js';
+import { checkMigration, coveredByHostRedirect, type MigrationOptions, type MigrationProject } from './migration.js';
 import {
   applyBaseline,
   auditProblems,
@@ -18,8 +19,8 @@ import {
   sectionOf,
   type CheckedProblem,
   type Problem,
-} from './problems';
-import { writeReport } from './report';
+} from './problems.js';
+import { writeReport } from './report.js';
 
 const MAX_LISTED = 20;
 // ponytail: fixed 5 MB threshold for the llms-full.txt size warning; make it an option if someone asks.
@@ -55,6 +56,21 @@ async function readSite(dir: URL, siteUrl?: string, base = '/') {
   }
   pages.sort((a, b) => a.path.localeCompare(b.path));
   return { files, pages };
+}
+
+const PREVIEW_TAG = `<meta name="${PREVIEW_ROBOTS.name}" content="${PREVIEW_ROBOTS.content}" ${PREVIEW_ATTRIBUTE}>`;
+
+/** Adds the preview `noindex` to the built pages that have none: the ones that do not use `<SEO />`. */
+async function markPreviewPages(dir: URL, pages: readonly Page[]): Promise<void> {
+  const root = fileURLToPath(dir);
+  for (const page of pages.filter((p) => !p.noindex && !p.isPreviewNoindex)) {
+    const file = join(root, page.path.endsWith('/') ? `${page.path}index.html` : page.path);
+    const html = await readFile(file, 'utf8');
+    // A page may leave out <head>; a <meta> after <html> or the doctype still lands in it.
+    const start = /<head(?:\s[^>]*)?>/i.exec(html) ?? /<html(?:\s[^>]*)?>/i.exec(html) ?? /^\s*<!doctype[^>]*>/i.exec(html);
+    const at = start ? start.index + start[0].length : 0;
+    await writeFile(file, `${html.slice(0, at)}${PREVIEW_TAG}${html.slice(at)}`);
+  }
 }
 
 function listLines(logger: AstroIntegrationLogger, lines: string[]) {
@@ -118,10 +134,10 @@ async function migrationGuard(
 }
 
 /** The broken links left once those a host redirect file (`_redirects`, `vercel.json`, `netlify.toml`) serves are taken out. */
-async function withoutRedirected(links: BrokenLink[], base: string, project?: MigrationProject): Promise<BrokenLink[]> {
+async function withoutRedirected(links: BrokenLink[], base: string, project?: MigrationProject, site?: string): Promise<BrokenLink[]> {
   if (!project || !links.length) return links;
   const prefix = base.replace(/\/$/, '');
-  const paths = links.map((link) => `${prefix}${resolveHref(link.href, link.page, base) ?? ''}`);
+  const paths = links.map((link) => `${prefix}${resolveHref(link.href, link.page, base, site) ?? ''}`);
   const covered = await coveredByHostRedirect(project, paths);
   return links.filter((_, i) => !covered.has(i));
 }
@@ -151,9 +167,9 @@ async function collectProblems(
     const { failOnBroken, anchors, images } = config.linkCheck;
     const ignore = [...config.linkCheck.ignore, ...generated];
     const found = [
-      ...brokenLinkProblems(await withoutRedirected(findBrokenLinks(pages, files, ignore, base, project?.routes), base, project), failOnBroken),
-      ...(anchors ? brokenLinkProblems(findBrokenAnchors(pages, base), failOnBroken, 'broken-anchor') : []),
-      ...(images ? brokenLinkProblems(findBrokenImages(pages, files, ignore, base, project?.routes), failOnBroken, 'broken-image') : []),
+      ...brokenLinkProblems(await withoutRedirected(findBrokenLinks(pages, files, ignore, base, project?.routes, config.url), base, project, config.url), failOnBroken),
+      ...(anchors ? brokenLinkProblems(findBrokenAnchors(pages, base, config.url), failOnBroken, 'broken-anchor') : []),
+      ...(images ? brokenLinkProblems(findBrokenImages(pages, files, ignore, base, project?.routes, config.url), failOnBroken, 'broken-image') : []),
     ];
     if (!found.length) logger.info('No broken internal links.');
     problems.push(...found);
@@ -185,8 +201,11 @@ export async function runBuildChecks(
 ): Promise<string[]> {
   const logger = singleLineLogger(astroLogger);
   const isAllOff = config.llms === false && config.linkCheck === false && config.audit === false && config.migration === false;
-  if (isAllOff && config.sitemap === false) return [];
+  const isNothingToCheck = isAllOff && config.sitemap === false;
+  if (isNothingToCheck && config.indexable) return [];
   const site = await readSite(dir, config.url, base);
+  if (!config.indexable) await markPreviewPages(dir, site.pages);
+  if (isNothingToCheck) return [];
   if (config.baseline !== false && !project) throw new Error('[astrosuite-seo] Baseline mode needs the Astro project paths.');
   if (config.report !== false && config.report.json !== false && !project) {
     throw new Error('[astrosuite-seo] The JSON report needs the Astro project paths.');

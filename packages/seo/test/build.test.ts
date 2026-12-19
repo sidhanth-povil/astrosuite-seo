@@ -222,6 +222,34 @@ describe('findBrokenLinks', () => {
   });
 });
 
+describe('link check: hrefs as browsers read them', () => {
+  const files = new Set(['/', '/faq/', '/p/', '/logo.png']);
+  const from = (links: string[], images: string[] = []): Page => ({ ...parsePage('/p/', ''), links, images });
+  const site = 'https://example.com';
+
+  test('absolute links to the own domain are checked like relative ones', () => {
+    const links = ['https://example.com/faq/', 'https://example.com/gone/', '//example.com/gone/', 'http://example.com/gone/', 'https://www.example.com/gone/', 'https://other.test/gone/'];
+    expect(findBrokenLinks([from(links)], files, [], '/', [], site).map((b) => b.href)).toEqual(['https://example.com/gone/', '//example.com/gone/', 'http://example.com/gone/']);
+    expect(findBrokenLinks([from(links)], files, [])).toEqual([]);
+    expect(findBrokenLinks([from(['https://example.com/other-app/', 'https://example.com/blog/gone/'])], files, [], '/blog', [], site).map((b) => b.href)).toEqual(['https://example.com/blog/gone/']);
+  });
+
+  test('absolute images and anchors on the own domain are checked too', () => {
+    expect(findBrokenImages([from([], ['https://example.com/logo.png', 'https://example.com/gone.png', 'https://cdn.test/x.png'])], files, [], '/', [], site).map((b) => b.href)).toEqual(['https://example.com/gone.png']);
+    const faq = parsePage('/faq/', '<h2 id="a">A</h2>');
+    expect(findBrokenAnchors([faq, from(['https://example.com/faq/#a', 'https://example.com/faq/#b'])], '/', site).map((b) => b.href)).toEqual(['https://example.com/faq/#b']);
+  });
+
+  test('spaces around an href are ignored', () => {
+    expect(findBrokenLinks([from([' https://google.com/x', '\n/faq/ ', ' mailto:a@b.c', ' #x'])], files, [])).toEqual([]);
+  });
+
+  test('an href that is not a valid URL does not stop the build', () => {
+    expect(findBrokenLinks([from(['\\\\', '/\\', 'https://', 'http://['], ['//'])], files, [], '/', [], site)).toEqual([]);
+    expect(findBrokenImages([from([], ['//', '/\\'])], files, [])).toEqual([]);
+  });
+});
+
 describe('findBrokenAnchors', () => {
   const faq = parsePage('/faq/', '<body><h2 id="pricing">Pricing</h2><a name="old-name"></a><h2 id="café">Café</h2></body>');
   const from = (links: string[], path = '/p/') => ({ ...parsePage(path, '<body><h2 id="here">Here</h2></body>'), links });

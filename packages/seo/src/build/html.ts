@@ -1,5 +1,6 @@
 import { parse, type Node, NodeType, type HTMLElement } from 'node-html-parser';
-import { toMarkdown } from './markdown';
+import { PREVIEW_ATTRIBUTE } from '../head.js';
+import { toMarkdown } from './markdown.js';
 
 export interface Page {
   /** Site path, always with a leading slash, e.g. `/about/`. */
@@ -9,6 +10,8 @@ export interface Page {
   canonical?: string | undefined;
   lang?: string | undefined;
   noindex: boolean;
+  /** True when `<SEO />` marked the page noindex only because this is a preview build; `noindex` stays false then. */
+  isPreviewNoindex: boolean;
   h1Count: number;
   /** How many `<title>` elements, meta descriptions and canonical links the `<head>` has. */
   titleCount: number;
@@ -107,6 +110,7 @@ const NOINDEX_TOKENS = new Set(['noindex', 'none']);
 const metaContents = (root: HTMLElement, names: ReadonlySet<string>): string[] =>
   root
     .querySelectorAll('meta[name]')
+    .filter((m) => !m.hasAttribute(PREVIEW_ATTRIBUTE))
     .filter((m) => names.has(m.getAttribute('name')?.trim().toLowerCase() ?? ''))
     .map((m) => m.getAttribute('content') ?? '');
 
@@ -129,6 +133,7 @@ export function parsePage(path: string, html: string, pageUrl?: string): Page {
     canonical: text(root.querySelector('link[rel="canonical"]')?.getAttribute('href')),
     lang: text(root.querySelector('html')?.getAttribute('lang')),
     noindex: isNoindex(root),
+    isPreviewNoindex: root.querySelector(`meta[${PREVIEW_ATTRIBUTE}]`) !== null,
     h1Count: root.querySelectorAll('h1').length,
     // Only in <head>: an <svg><title> in the body is not a page title.
     titleCount: root.querySelectorAll('head title').length,

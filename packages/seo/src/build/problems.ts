@@ -1,6 +1,6 @@
-import type { Issue } from './audit';
-import { numberRepeats, problemKey, type Baseline } from './baseline';
-import type { BrokenLink } from './links';
+import type { Issue } from './audit.js';
+import { numberRepeats, problemKey, type Baseline } from './baseline.js';
+import type { BrokenLink } from './links.js';
 
 /** One problem found by the build checks, before the baseline is applied. */
 export interface Problem {

@@ -1,4 +1,4 @@
-import type { RedirectRule } from './match-worker';
+import type { RedirectRule } from './match-worker.js';
 
 /**
  * Redirect sources turned into path matchers, for the migration guard. Files are parsed as text, never executed.

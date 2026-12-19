@@ -1,4 +1,4 @@
 declare module 'astrosuite-seo:config' {
-  const config: import('./config').ResolvedConfig;
+  const config: import('./config.js').ResolvedConfig;
   export default config;
 }
