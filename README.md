@@ -51,7 +51,7 @@ This is real output from a small site with three pages, plus a list of the old s
 
 | | What it does | You configure |
 |---|---|---|
-| **Preview protection** | On Vercel, Netlify, Render, AWS Amplify and Cloudflare preview deploys, robots.txt blocks all crawlers and every built page gets `noindex`. Production is untouched. | Nothing (Cloudflare: `productionBranch`) |
+| **Preview protection** | On Vercel, Netlify, Render, AWS Amplify and Cloudflare preview deploys, robots.txt blocks all crawlers and every built page gets `noindex`. Production is untouched. | Nothing (Cloudflare and Amplify Gen 3: [one setting](#preview-protection)) |
 | **SEO audit** | 27 rules: titles, descriptions (including cut-off ones), `<h1>`, `lang`, viewport, canonical, social image, image `alt` (including file names used as alt), thin pages, orphan pages, links to redirects, hreflang, duplicates. Each rule can be turned off or made an error. | Optional `failOnError`, `rules`, `ignore`, thresholds |
 | **Structured data checks** | JSON-LD parsed and checked against Google's rich-result requirements. | Nothing |
 | **Broken-link check** | Every internal link, `#anchor` and image checked against the built site. | Optional `failOnBroken` |
@@ -207,7 +207,7 @@ When a build runs as a preview on a known host, the site is marked not indexable
 | Vercel | `VERCEL_ENV` | `production` |
 | Netlify | `NETLIFY`, `CONTEXT` | `production` |
 | Render | `RENDER`, `IS_PULL_REQUEST` | not a pull request preview |
-| AWS Amplify | `AWS_APP_ID`, `AWS_PULL_REQUEST_ID` | not a pull request preview |
+| AWS Amplify (apps before Gen 3) | `AWS_APP_ID`, `AWS_PULL_REQUEST_ID` | not a pull request preview |
 
 **On Cloudflare, set `productionBranch`.** Cloudflare tells a build its branch, but not which branch is your live site:
 
@@ -216,6 +216,8 @@ seo({ productionBranch: 'main' })
 ```
 
 Without it nothing is guessed, because a wrong guess would take a live site out of search: the build stays indexable, and on a branch other than `main` or `master` the log says so. (Cloudflare Pages also sends an `X-Robots-Tag: noindex` header on its preview deployments by default.)
+
+**On AWS Amplify Gen 3, set `SEO_INDEXABLE=false` in the preview environment** (`aws amplifygen3 var set SEO_INDEXABLE false --env preview`). Its documented build variables do not say that a build is a preview, so it cannot be detected.
 
 On a preview, robots.txt becomes `Disallow: /` and every built HTML page gets a `noindex` tag, whether or not it uses `<SEO />`. A page rendered on demand gets it only through `<SEO />`. Anywhere else, the site is indexable.
 
