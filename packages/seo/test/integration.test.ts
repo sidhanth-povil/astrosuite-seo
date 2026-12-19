@@ -98,7 +98,9 @@ describe('astrosuite-seo integration', () => {
   }, 60_000);
 
   test('failOnError fails a preview build too', async () => {
-    await expect(buildFixture('preview-fails', { indexable: false, audit: { failOnError: true } })).rejects.toThrow(/SEO error/);
+    // /seo/ uses <SEO /> and is the only page with a short description, so only an audit that reads it can fail here.
+    const rules = { 'description-missing': 'off', 'structured-data-invalid': 'off', 'title-missing': 'off', 'description-length': 'error' } as const;
+    await expect(buildFixture('preview-fails', { indexable: false, audit: { failOnError: true, rules } })).rejects.toThrow(/1 SEO error/);
   }, 60_000);
 
   test('writes a sitemap that leaves out disallowed paths', async () => {
