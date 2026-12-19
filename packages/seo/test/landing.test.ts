@@ -401,7 +401,6 @@ describe('a real Astro build', () => {
     await put('package.json', '{"type":"module"}');
     await put('src/pages/index.astro', html('Home'));
     await put('src/pages/about.astro', html('About'));
-    await put('src/pages/news/[slug].astro', `---\nexport const getStaticPaths = () => [{ params: { slug: 'hello' } }];\n---\n${html('News')}`);
     await build({
       root, site: 'https://example.com', logLevel: 'silent', ...astro,
       integrations: [seo({ indexable: true, audit: false, linkCheck: false, report: { github: false, json: 'r.json' }, migration: { urls } })],
@@ -411,6 +410,8 @@ describe('a real Astro build', () => {
   };
 
   test('static redirects: built redirect pages are followed, also for 302 and dynamic ones, and the sitemap is left alone', async () => {
+    // Only here: Astro 6 cannot build a `[slug]` page with `trailingSlash: 'always'` and `format: 'file'`.
+    await put('src/pages/news/[slug].astro', `---\nexport const getStaticPaths = () => [{ params: { slug: 'hello' } }];\n---\n${html('News')}`);
     const redirects = { '/old': '/gone', '/ok': '/about', '/temp': { status: 302 as const, destination: '/gone' }, '/ext': 'https://other.test/x', '/sitemap.xml': '/sitemap-index.xml', '/post/[slug]': '/news/[slug]' };
     const problems = await buildSite({ redirects }, ['/old/', '/ok/', '/temp/', '/ext/', '/sitemap.xml', '/post/hello/', '/post/lost/', '/about/', '/nothing/']);
     expect(problems.sort()).toEqual(['migration-target /old/', 'migration-target /post/lost/', 'migration-target /temp/', 'migration-uncovered /nothing/']);
