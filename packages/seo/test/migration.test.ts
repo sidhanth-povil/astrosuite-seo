@@ -4,12 +4,17 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { AstroIntegrationLogger } from 'astro';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { checkMigration, loadOldPaths } from '../src/build/migration';
+import { checkMigration as check, loadOldPaths } from '../src/build/migration';
 import { runBuildChecks } from '../src/build/run';
 import { resolveConfig, type SeoOptions } from '../src/config';
 
 let root: string;
 const noop = () => {};
+/** The result without its `paths` count, which follows from the rest and is tested in report-html.test.ts. */
+const checkMigration = async (...args: Parameters<typeof check>) => {
+  const { paths: _paths, ...result } = await check(...args);
+  return result;
+};
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'astrosuite-seo-mig-'));
 });

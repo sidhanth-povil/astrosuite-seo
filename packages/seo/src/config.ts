@@ -1,3 +1,4 @@
+import { normalize } from 'node:path';
 import { z } from 'astro/zod';
 import { RULES, type Rule, type RuleSetting } from './build/audit.js';
 import { isIndexable, undecidedBranch, type ContentSignal, type Env } from './robots.js';
@@ -81,8 +82,17 @@ export const optionsSchema = z.object({
     .default(false),
   /** Off unless set: `{}` compares against seo-baseline.json in the project root. */
   baseline: z.union([off, z.object({ path: z.string().min(1).default('seo-baseline.json') })]).default(false),
-  /** CI report: `github` defaults to on inside GitHub Actions; `json` (a path from the project root) defaults to off. */
-  report: feature(z.object({ json: z.union([off, z.string().min(1)]).default(false), github: z.boolean().optional() })),
+  /** Reports: `github` defaults to on inside GitHub Actions; `json` and `html` (paths from the project root) default to off. */
+  report: feature(
+    z.object({
+      json: z.union([off, z.string().min(1)]).default(false),
+      html: z.union([off, z.string().min(1)]).default(false),
+      github: z.boolean().optional(),
+    }).superRefine((report, ctx) => {
+      const isSameFile = report.json !== false && report.html !== false && normalize(report.json) === normalize(report.html);
+      if (isSameFile) ctx.addIssue({ code: 'custom', path: ['html'], message: 'Must not be the same file as json' });
+    }),
+  ),
 });
 
 /** Options for the astrosuite-seo integration. Every feature is on by default; pass `false` to turn one off. */
@@ -161,9 +171,10 @@ export interface SeoOptions {
   /**
    * CI report of the problems found. `github`: print GitHub annotations for new problems and add a table to the
    * job summary (default: on when `GITHUB_ACTIONS` is `true`). `json`: also write a machine-readable report to this
-   * path, relative to the project root (default `false`).
+   * path, relative to the project root (default `false`). `html`: also write a report to open in a browser, the same way;
+   * not inside the build output or `public/`, where it would be deployed with the site.
    */
-  report?: false | { json?: string | false | undefined; github?: boolean | undefined } | undefined;
+  report?: false | { json?: string | false | undefined; html?: string | false | undefined; github?: boolean | undefined } | undefined;
 }
 type Parsed = z.output<typeof optionsSchema>;
 
@@ -196,7 +207,7 @@ export interface ResolvedConfig extends Omit<Parsed, 'site' | 'indexable' | 'pro
   base: string;
   /** `update` is true when the build runs with `SEO_BASELINE=update`. */
   baseline: false | { path: string; update: boolean };
-  report: false | { json: string | false; github: boolean };
+  report: false | { json: string | false; html: string | false; github: boolean };
   indexable: boolean;
   /** A Cloudflare branch that may be a preview, when `productionBranch` is not set (see `undecidedBranch`). */
   undecidedBranch?: string | undefined;
@@ -224,7 +235,7 @@ export function resolveConfig(
     // `ruleSettings` has checked every rule id and setting; the schema itself only knows them as strings.
     audit: features.audit as ResolvedConfig['audit'],
     baseline: baseline === false ? false : { ...baseline, update: env.SEO_BASELINE === 'update' },
-    report: report === false ? false : { json: report.json, github: report.github ?? env.GITHUB_ACTIONS === 'true' },
+    report: report === false ? false : { json: report.json, html: report.html, github: report.github ?? env.GITHUB_ACTIONS === 'true' },
     url: astro.site,
     base: astro.base ?? '/',
     indexable: indexable ?? isIndexable(env, productionBranch),

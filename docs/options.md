@@ -17,7 +17,7 @@ Every option is optional. Pass `false` to turn a feature off. Invalid options st
 | `audit` | on, warn only | `false` or `{ failOnError, minWords, titleMax, descriptionMin, descriptionMax, rules, ignore }` |
 | `migration` | off | `{ urls, failOnMissing }`: old URLs that must keep a page or a redirect |
 | `baseline` | off | `{}` or `{ path }`: fail only on problems not in the baseline file (`SEO_BASELINE=update` writes it) |
-| `report` | GitHub output on in GitHub Actions, no JSON | `false` or `{ github, json }`: annotations and job summary, and a JSON report path |
+| `report` | GitHub output on in GitHub Actions, no HTML or JSON | `false` or `{ github, html, json }`: annotations and job summary, and the paths of an [HTML](ci.md#html-report) and a JSON report |
 
 Works with Astro 5, 6 and 7, on Node.js 22.12 or later.
 

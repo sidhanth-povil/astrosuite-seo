@@ -65,6 +65,7 @@ export default function seo(options: SeoOptions = {}): AstroIntegration {
           hasServerFallback: hasServer && Boolean(astroConfig.i18n?.fallback),
           trailingSlash: astroConfig.trailingSlash,
           adapter: astroConfig.adapter?.name,
+          deployedDirs: [fileURLToPath(astroConfig.outDir), fileURLToPath(new URL('pages/', astroConfig.srcDir))],
         };
       },
       'astro:build:done': async (params) => {

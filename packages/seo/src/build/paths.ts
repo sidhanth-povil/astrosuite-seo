@@ -3,7 +3,7 @@ import { lstat, mkdir, readlink, realpath, rename, rm, writeFile } from 'node:fs
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 /** True when `path` is `root` or lies inside it (lexically). */
-const isInside = (root: string, path: string): boolean => {
+export const isInside = (root: string, path: string): boolean => {
   const rel = relative(root, path);
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 };
@@ -15,7 +15,7 @@ const exists = (path: string): Promise<boolean> => lstat(path).then(() => true, 
  * The real path of `path`: symlinks resolved in its nearest existing ancestor, the missing rest appended as is.
  * A dangling symlink is followed to the file it would create, so its target is what gets checked.
  */
-async function realTarget(path: string): Promise<string> {
+export async function realTarget(path: string): Promise<string> {
   try {
     return await realpath(path);
   } catch (error) {

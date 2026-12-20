@@ -27,6 +27,10 @@ const problem = (extra: Partial<CheckedProblem> = {}): CheckedProblem => ({
   ...extra,
 });
 
+const noop = () => {};
+const result = { score: 95, pages: ['/'], off: [] };
+const site = { siteName: 'x.test', publicDirs: [], result };
+
 test('escapes annotation data and properties exactly as GitHub requires', () => {
   expect(escapeData('100%\r\n::error::x')).toBe('100%25%0D%0A::error::x');
   expect(escapeProperty('a:b,c%\n')).toBe('a%3Ab%2Cc%25%0A');
@@ -71,29 +75,40 @@ test('totals count new problems by level and kind, and known ones apart', () => 
 });
 
 test('step summary cells escape backslashes before pipes and neutralise links and images (SEC-9, RPT-1)', () => {
-  const md = stepSummary([problem({ page: '/a\\|b/', message: 'x \\| y ![img](https://evil.test/p.png) [a](https://evil.test)' })]);
+  const md = stepSummary([problem({ page: '/a\\|b/', message: 'x \\| y ![img](https://evil.test/p.png) [a](https://evil.test)' })], result);
   expect(md).toContain('| warning | title-long | /a\\\\\\|b/ | x \\\\\\| y !\\[img\\](https://evil.test/p.png) \\[a\\](https://evil.test) |');
 });
 
 test('the step summary has the totals and a table of new problems with escaped cells', () => {
-  const md = stepSummary([problem({ page: '/a|b/', message: 'Line one\nline <two> | three' }), problem({ known: true })]);
+  const md = stepSummary([problem({ page: '/a|b/', message: 'Line one\nline <two> | three' }), problem({ known: true })], result);
   expect(md).toContain('| Errors | Warnings | Broken links | Uncovered old URLs | Known (baseline) |');
   expect(md).toContain('| 0 | 1 | 0 | 0 | 1 |');
   expect(md).toContain('| warning | title-long | /a\\|b/ | Line one line &lt;two> \\| three |');
   expect(md.split('\n').filter((l) => l.startsWith('| warning'))).toHaveLength(1);
 });
 
+test('the step summary starts with the score and the old URLs, and leaves out what was not checked', () => {
+  const md = stepSummary([], { score: 88, pages: Array.from({ length: 24 }, (_, n) => `/${n}/`), off: [], oldUrls: { total: 58, covered: 55 } });
+  expect(md).toContain('**SEO score: 88/100** (average of 24 pages, not a Google score)');
+  expect(md).toContain('55 of 58 old URLs covered.');
+  const none = stepSummary([], { score: null, pages: [], off: ['SEO audit'] });
+  expect(none).not.toContain('SEO score');
+  expect(none).not.toContain('old URLs covered');
+});
+
 test('the step summary table stops at 50 rows and says so; no table without new problems', () => {
-  const md = stepSummary(Array.from({ length: 52 }, (_, n) => problem({ page: `/${n}/` })));
+  const md = stepSummary(Array.from({ length: 52 }, (_, n) => problem({ page: `/${n}/` })), result);
   expect(md.split('\n').filter((l) => l.startsWith('| warning'))).toHaveLength(50);
   expect(md).toContain('...and 2 more new problems.');
-  expect(stepSummary([problem({ known: true })])).toContain('No new SEO problems.');
+  expect(stepSummary([problem({ known: true })], result)).toContain('No new SEO problems.');
 });
 
 test('the JSON report lists every problem, known ones included', () => {
-  const report = jsonReport([problem(), problem({ rule: 'img-alt-missing', keys: ['img-alt-missing|/|a.png', 'img-alt-missing|/|b.png'], known: true })]);
+  const report = jsonReport([problem(), problem({ rule: 'img-alt-missing', keys: ['img-alt-missing|/|a.png', 'img-alt-missing|/|b.png'], known: true })], result);
   expect(report).toEqual({
     version: 1,
+    score: 95,
+    pages: 1,
     totals: { errors: 0, warnings: 1, brokenLinks: 0, uncoveredUrls: 0, known: 1 },
     problems: [
       { key: 'title-long|/|', rule: 'title-long', level: 'warning', page: '/', message: 'Title is 70 characters', known: false },
@@ -102,14 +117,13 @@ test('the JSON report lists every problem, known ones included', () => {
   });
 });
 
-const noop = () => {};
 
 test('writeReport prints annotations, appends the step summary and writes the JSON file', async () => {
   dir = await mkdtemp(join(tmpdir(), 'astrosuite-seo-report-'));
   const summary = join(dir, 'summary.md');
   await writeFile(summary, 'before\n');
   const out: string[] = [];
-  await writeReport([problem()], { json: 'reports/seo.json', github: true }, { root: dir, env: { GITHUB_STEP_SUMMARY: summary }, print: (s) => out.push(s) });
+  await writeReport([problem()], { json: 'reports/seo.json', html: false, github: true }, { ...site, root: dir, env: { GITHUB_STEP_SUMMARY: summary }, print: (s) => out.push(s) });
   expect(out.join('')).toBe('::warning title=SEO title-long::/: Title is 70 characters\n');
   const md = await readFile(summary, 'utf8');
   expect(md.startsWith('before\n')).toBe(true);
@@ -120,16 +134,16 @@ test('writeReport prints annotations, appends the step summary and writes the JS
 test('writeReport does nothing for GitHub when github is off, and skips the summary without GITHUB_STEP_SUMMARY', async () => {
   dir = await mkdtemp(join(tmpdir(), 'astrosuite-seo-report-'));
   const out: string[] = [];
-  await writeReport([problem()], { json: false, github: false }, { root: dir, env: { GITHUB_STEP_SUMMARY: join(dir, 's.md') }, print: (s) => out.push(s) });
+  await writeReport([problem()], { json: false, html: false, github: false }, { ...site, root: dir, env: { GITHUB_STEP_SUMMARY: join(dir, 's.md') }, print: (s) => out.push(s) });
   expect(out).toEqual([]);
-  await writeReport([problem()], { json: false, github: true }, { root: dir, env: {}, print: noop });
+  await writeReport([problem()], { json: false, html: false, github: true }, { ...site, root: dir, env: {}, print: noop });
   await expect(readFile(join(dir, 's.md'), 'utf8')).rejects.toThrow();
 });
 
 test('the JSON report path must stay inside the project root', async () => {
   dir = await mkdtemp(join(tmpdir(), 'astrosuite-seo-report-'));
   for (const json of ['../seo.json', '/etc/seo.json', 'a/../../seo.json']) {
-    await expect(writeReport([], { json, github: false }, { root: dir, env: {}, print: noop })).rejects.toThrow(
+    await expect(writeReport([], { json, html: false, github: false }, { ...site, root: dir, env: {}, print: noop })).rejects.toThrow(
       /\[astrosuite-seo\] report\.json .* is outside the project root/,
     );
   }
@@ -137,10 +151,10 @@ test('the JSON report path must stay inside the project root', async () => {
 
 test('the report option: on by default with github following GITHUB_ACTIONS, json off; bad values rejected', () => {
   const opts = { site: { name: 'S' } };
-  expect(resolveConfig(opts, {}, {}).report).toEqual({ json: false, github: false });
-  expect(resolveConfig(opts, {}, { GITHUB_ACTIONS: 'true' }).report).toEqual({ json: false, github: true });
-  expect(resolveConfig({ ...opts, report: { github: false } }, {}, { GITHUB_ACTIONS: 'true' }).report).toEqual({ json: false, github: false });
-  expect(resolveConfig({ ...opts, report: { json: 'seo-report.json' } }, {}, {}).report).toEqual({ json: 'seo-report.json', github: false });
+  expect(resolveConfig(opts, {}, {}).report).toEqual({ json: false, html: false, github: false });
+  expect(resolveConfig(opts, {}, { GITHUB_ACTIONS: 'true' }).report).toEqual({ json: false, html: false, github: true });
+  expect(resolveConfig({ ...opts, report: { github: false } }, {}, { GITHUB_ACTIONS: 'true' }).report).toEqual({ json: false, html: false, github: false });
+  expect(resolveConfig({ ...opts, report: { json: 'seo-report.json' } }, {}, {}).report).toEqual({ json: 'seo-report.json', html: false, github: false });
   expect(resolveConfig({ ...opts, report: false }, {}, { GITHUB_ACTIONS: 'true' }).report).toBe(false);
   expect(() => resolveConfig({ ...opts, report: { json: '' } }, {}, {})).toThrow(/report/);
 });
@@ -185,12 +199,12 @@ test('the JSON report path may not leave the project root through a symlink (SEC
   const outside = await mkdtemp(join(tmpdir(), 'astrosuite-seo-out-'));
   try {
     await symlink(outside, join(dir, 'link'));
-    await expect(writeReport([], { json: 'link/sub/seo.json', github: false }, { root: dir, env: {}, print: noop })).rejects.toThrow(
+    await expect(writeReport([], { json: 'link/sub/seo.json', html: false, github: false }, { ...site, root: dir, env: {}, print: noop })).rejects.toThrow(
       /\[astrosuite-seo\] report\.json link\/sub\/seo\.json is outside the project root/,
     );
     await expect(readFile(join(outside, 'sub/seo.json'), 'utf8')).rejects.toThrow();
     await symlink(join(outside, 'not-yet.json'), join(dir, 'dangling.json'));
-    await expect(writeReport([], { json: 'dangling.json', github: false }, { root: dir, env: {}, print: noop })).rejects.toThrow(
+    await expect(writeReport([], { json: 'dangling.json', html: false, github: false }, { ...site, root: dir, env: {}, print: noop })).rejects.toThrow(
       /\[astrosuite-seo\] report\.json dangling\.json is outside the project root/,
     );
     await expect(readFile(join(outside, 'not-yet.json'), 'utf8')).rejects.toThrow();
