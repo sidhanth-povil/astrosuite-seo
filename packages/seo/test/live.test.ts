@@ -3,7 +3,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
+import { parsePage } from '../src/build/html.js';
 import { createClient, isSameSite, MAX_UNKNOWN_IN_A_ROW } from '../src/live/client.js';
 import { run } from '../src/live/command.js';
 import { isBlocked, isNoindexHeader, parseRobotsTxt } from '../src/live/robots.js';
@@ -15,7 +17,7 @@ const FAST = { retryDelayMs: 1, timeoutMs: 2_000 };
 interface Reply {
   status?: number;
   headers?: Record<string, string>;
-  body?: string;
+  body?: string | Buffer;
 }
 type Routes = Record<string, Reply | ((request: IncomingMessage, response: ServerResponse) => Reply | undefined)>;
 
@@ -180,10 +182,69 @@ describe('old URLs', () => {
     expect(output).toContain('0 errors, 1 warning,');
   });
 
+  test('a "not found" page that repeats the address is still recognised', async () => {
+    const lost = (request: IncomingMessage) => html(`Sorry, ${request.url} was not found`);
+    const { output } = await problems({ '*': lost }, '/gone/', '/about/');
+    expect(output).toContain('✗ /gone/ shows the same page as an address that does not exist');
+    expect(output).not.toContain('✗ /about/');
+  });
+
+  test.each<[string, Routes, string]>([
+    ['changes every time', { '*': () => html(String(Math.random())) }, 'answers 200 with a page that keeps changing'],
+    ['is plain text', { '*': { headers: { 'content-type': 'text/plain' }, body: 'Not Found' } }, 'answers 200 with a page that keeps changing'],
+    ['fails', { '*': { status: 503 } }, 'temporarily unavailable (503), so a missing page can look like a real one'],
+  ])('does not pass when the page for a missing address %s', async (_name, routes, message) => {
+    const { code, output } = await problems(routes, '/about/');
+    expect(output).toContain(message);
+    expect(code).toBe(2);
+  });
+
+  test('says so when a host refuses what it does not have, as some file hosts do', async () => {
+    const refuse = { '*': { status: 403 } };
+    const dead = await problems(refuse, '/gone/', '/about/', '/');
+    expect(dead.output).toContain('? Not checked: /gone/: access was refused (403)');
+    expect(dead.output).toContain('those refused above may be missing pages');
+    expect(dead.code).toBe(2);
+    expect((await problems(refuse, '/about/')).code).toBe(0);
+  });
+
+  test('keeps the query of an old URL: /?p=12 is a page, not the homepage', async () => {
+    const list = ['/?p=1', '/?p=2', '/?p=3', 'https://example.com/?p=4'];
+    const { output, site } = await problems({ '*': html('Home'), '/?p=3': to('/about/') }, ...list, '/?p=5');
+    expect(site.requests).toEqual(expect.arrayContaining(['/?p=1', '/?p=4']));
+    expect(output).toContain('5 of 5 visited');
+    expect(output).toContain('! 4 old URLs lead to the homepage, which Google may treat as missing pages: /?p=1, /?p=2, /?p=4 and 1 more');
+  });
+
+  test('does not pass when every old URL leads to another site', async () => {
+    const { code, output } = await problems({ '/a/': to('https://exmaple.test/a/'), '/b/': to('https://exmaple.test/b/') }, '/a/', '/b/');
+    expect(output).toContain('2 old URLs lead to another site: /a/ to https://exmaple.test/a/, /b/ to https://exmaple.test/b/');
+    expect(code).toBe(2);
+  });
+
+  test('warns about a redirect that robots.txt keeps Google from seeing', async () => {
+    const robots: Reply = { headers: { 'content-type': 'text/plain' }, body: 'User-agent: *\nDisallow: /old' };
+    const { output } = await problems({ '/robots.txt': robots, '/old/': to('/about/'), '/old-but-here/': html('Here') }, '/old/', '/old-but-here/', '/about/');
+    expect(output).toContain('! robots.txt blocks 1 old URL that redirects, so Google does not see where to: /old/');
+  });
+
+  test('a line that is not an address is named, and never becomes part of a host name', async () => {
+    const asked: string[] = [];
+    const page = () => new Response('<title>Home</title>', { headers: { 'content-type': 'text/html' } });
+    const fetchUrl = async (input: unknown) => (asked.push(String(input)), page());
+    let output = '';
+    const list = await oldList('Note: pages of the old site', 'x:.evil.test/a', 'mailto:a@example.com', '/');
+    await run(['check', 'https://example.com', ...list], (text) => (output += text), { ...FAST, fetch: fetchUrl as typeof fetch });
+    expect(output).toContain('? Not checked: 3 lines of the list are not a web address');
+    expect(asked.map((url) => new URL(url).hostname).filter((host) => !['example.com', 'www.example.com'].includes(host))).toEqual([]);
+    const site = await serve(healthy);
+    expect((await check(site.origin, ...(await oldList('Note: nothing else')))).code).toBe(2);
+  });
+
   test('does not visit another site, also not through a path that looks like one', async () => {
     const other = await serve(() => ({ '*': html('Other') }));
     const { code, output, site } = await problems({ '/shop/': to(`${other.origin}/shop/`) }, '/shop/', `${other.origin}//127.0.0.1/x/`);
-    expect(output).toContain('1 lead to another site, which was not visited');
+    expect(output).toContain(`? Not checked: 1 old URL leads to another site: /shop/ to ${other.origin}/shop/`);
     expect(output).toContain('✗ //127.0.0.1/x/ answers 404');
     expect(site.requests).toContain('//127.0.0.1/x/');
     expect(other.requests).toEqual([]);
@@ -197,10 +258,12 @@ describe('old URLs', () => {
 });
 
 describe('what could not be checked', () => {
+  const FINE = ['/1/', '/2/', '/3/', '/4/', '/5/', '/6/'];
+
   test('a refusal is not called broken', async () => {
     const challenge: Reply = { ...html('Just a moment'), headers: { 'content-type': 'text/html', 'cf-mitigated': 'challenge' } };
-    const site = await serve((origin) => ({ ...healthy(origin), '/a/': { status: 403 }, '/b/': { status: 429 }, '/c/': { status: 401 }, '/d/': { status: 503 }, '/e/': challenge }));
-    const { code, output } = await check(site.origin, ...(await oldList('/a/', '/b/', '/c/', '/d/', '/e/', '/about/')));
+    const site = await serve((origin) => ({ ...healthy(origin), '/a/': { status: 403 }, '/b/': { status: 429 }, '/c/': { status: 401 }, '/d/': { status: 503 }, '/e/': challenge, ...Object.fromEntries(FINE.map((path) => [path, html(path)])) }));
+    const { code, output } = await check(site.origin, ...(await oldList('/a/', '/b/', '/c/', '/d/', '/e/', ...FINE)));
     expect(output).toContain('? Not checked: /a/: access was refused (403)');
     expect(output).toContain('? Not checked: /e/: it shows a bot check');
     expect(output).toContain('0 errors, 0 warnings, 5 not checked.');
@@ -212,6 +275,16 @@ describe('what could not be checked', () => {
     const { code, output } = await check(site.origin, ...(await oldList('/a/')));
     expect(output).toContain('Too much could not be checked');
     expect(code).toBe(2);
+  });
+
+  test('does not pass when half of the pages refuse', async () => {
+    const site = await serve((origin) => ({ ...healthy(origin), '/about/': { status: 403 } }));
+    expect((await check(site.origin)).code).toBe(2);
+  });
+
+  test('an answer without a page (202) is a bot check, not a page', async () => {
+    const site = await serve((origin) => ({ ...healthy(origin), '/about/': { status: 202 } }));
+    expect((await check(site.origin)).output).toContain('? Not checked: /about/: it answered without a page, as bot checks do (202)');
   });
 
   test('stops asking a site that keeps refusing, and does not pass', async () => {
@@ -237,7 +310,7 @@ describe('what could not be checked', () => {
     let sent = 0;
     const body = () => new ReadableStream({ pull: (controller) => ((sent += 1) > 60 ? controller.close() : controller.enqueue(megabyte)) });
     const visit = await createClient({ ...FAST, timeoutMs: 20_000, fetch: async () => ((sent = 0), new Response(body(), { headers: { 'content-type': 'text/html' } })) }).visit('https://example.com/');
-    expect(visit).toMatchObject({ kind: 'unknown', reason: 'it is larger than 50 MB' });
+    expect(visit).toMatchObject({ kind: 'unknown', reason: 'it is larger than 10 MB' });
   });
 
   test('waits as long as the site asks before it tries again, and does not repeat a name that does not exist', async () => {
@@ -259,6 +332,7 @@ describe('what could not be checked', () => {
   test('gives up on an address that never answers, or never ends', async () => {
     const site = await serve((origin) => ({
       ...healthy(origin),
+      ...Object.fromEntries(FINE.map((path) => [path, html(path)])),
       '/silent/': () => undefined,
       '/endless/': (_request, response) => {
         response.writeHead(200, { 'content-type': 'text/html' });
@@ -268,7 +342,7 @@ describe('what could not be checked', () => {
       },
     }));
     let output = '';
-    const code = await run(['check', site.origin, ...(await oldList('/silent/', '/endless/', '/about/'))], (text) => (output += text), { retryDelayMs: 1, timeoutMs: 150 });
+    const code = await run(['check', site.origin, ...(await oldList('/silent/', '/endless/', ...FINE))], (text) => (output += text), { retryDelayMs: 1, timeoutMs: 150 });
     expect(output).toContain('? Not checked: /silent/: it did not answer in time');
     expect(output).toContain('? Not checked: /endless/: it did not answer in time');
     expect(code).toBe(0);
@@ -324,7 +398,28 @@ describe('open to Google', () => {
     const hidden = tag('name="robots" content="noindex"');
     expect((await output({ '/': hidden, '/about/': hidden })).output).toContain('1 error,');
     expect((await output({ '/robots.txt': robots('User-agent: *\nDisallow: /about') })).output).toContain('✗ /about/ is blocked by robots.txt');
+    const asHtml = await output({ '/robots.txt': { ...robots('User-agent: *\nDisallow: /'), headers: { 'content-type': 'text/html' } } });
+    expect(asHtml.output).toContain('✗ robots.txt blocks Google from the homepage');
     expect((await output({ '/about/': html('About', '<meta name="robots" content="noindex">') })).output).toContain('✗ /about/ is hidden from Google: a robots meta tag says noindex');
+  });
+
+  test('looks at the page that a redirect in the sitemap leads to', async () => {
+    const hidden = { ...html('About'), headers: { 'content-type': 'text/html', 'x-robots-tag': 'noindex' } };
+    const site = (robots: string) => serve((origin) => ({ ...healthy(origin), '/about': to('/about/'), '/about/': hidden, '/robots.txt': { body: robots }, '/sitemap-index.xml': xml('urlset', [`${origin}/about`, `${origin}/about/`]) }));
+    const text = (await check((await site('User-agent: *\nDisallow: /about/')).origin)).output;
+    expect(text).toContain('✗ /about/ is hidden from Google: the X-Robots-Tag header says noindex');
+    expect(text).toContain('✗ /about/ is blocked by robots.txt');
+    expect(text).toContain('2 errors, 1 warning,');
+  });
+
+  test('reads a homepage that does not say what it is', async () => {
+    expect((await output({ '/': { body: '<html><head><meta name="robots" content="noindex"></head></html>' } })).output).toContain('a robots meta tag says noindex');
+  });
+
+  test('a robots.txt that leads nowhere is named', async () => {
+    for (const location of ['/robots.txt', 'https://other.test/robots.txt']) {
+      expect((await output({ '/robots.txt': to(location) })).output).toContain('? Not checked: /robots.txt: it redirects in a loop or to another site');
+    }
   });
 
   test('a failing robots.txt is an error, a missing one is fine', async () => {
@@ -355,6 +450,60 @@ describe('the sitemap', () => {
     const text = await output((origin) => ({ '/robots.txt': { body: `Sitemap: ${origin}/own.xml` }, '/own.xml': xml('urlset', [`${origin}/gone/`]) }));
     expect(text).toContain('✗ /gone/ answers 404');
     expect(text).toContain('(1 of 1 visited)');
+  });
+
+  test.each<[string, Reply]>([
+    ['fails', { status: 500 }],
+    ['is on another site', to('https://cdn.test/sitemap.xml')],
+    ['redirects in a loop', to('/sitemap-0.xml')],
+  ])('does not pass when a sitemap file %s', async (_name, reply) => {
+    const site = await serve((origin) => ({ ...healthy(origin), '/sitemap-0.xml': reply }));
+    const { code, output: text } = await check(site.origin);
+    expect(text).toContain('? Not checked: Sitemap');
+    expect(code).toBe(2);
+  });
+
+  test('names a sitemap that robots.txt puts on another host', async () => {
+    const text = await output(() => ({ '/robots.txt': { body: 'Sitemap: https://cdn.test/map.xml\nSitemap: x:.evil.test/a' } }));
+    expect(text).toContain('? Not checked: Sitemap https://cdn.test/map.xml: it is on another site, which was not visited');
+    expect(text).not.toContain('evil');
+  });
+
+  test('reads a sitemap sent as HTML, as a .gz file or as plain text', async () => {
+    const replies: ((origin: string) => Reply)[] = [
+      (origin) => ({ ...xml('urlset', [`${origin}/gone/`]), headers: { 'content-type': 'text/html' } }),
+      (origin) => ({ headers: { 'content-type': 'application/gzip' }, body: gzipSync(xml('urlset', [`${origin}/gone/`]).body ?? '') }),
+      (origin) => ({ headers: { 'content-type': 'text/plain' }, body: `${origin}/gone/\n` }),
+    ];
+    for (const reply of replies) expect(await output((origin) => ({ '/sitemap-0.xml': reply(origin) }))).toContain('✗ /gone/ answers 404');
+  });
+
+  test('reports a listed page that is gone on a host that answers every address', async () => {
+    const text = await output((origin) => ({ '*': html('Lost'), '/sitemap-0.xml': xml('urlset', [`${origin}/gone/`, `${origin}/about/`]) }));
+    expect(text).toContain('✗ /gone/ shows the same page as an address that does not exist');
+    expect(text).toContain('1 error,');
+  });
+
+  test.each(['/proj', '/proj/'])('a site in the folder %s is checked with its own sitemap', async (folder) => {
+    const site = await serve((origin) => ({ ...healthy(origin), [folder]: html('Project'), '/proj/sitemap-index.xml': xml('urlset', [`${origin}/proj/gone/`]) }));
+    const { output: text } = await check(`${site.origin}${folder}`);
+    expect(text).toContain('✗ /proj/gone/ answers 404');
+    expect(text).toContain('(1 of 1 visited)');
+  });
+
+  test('reads a sitemap of any size, and stops after ten files that do not answer', async () => {
+    const many = Array.from({ length: 200_000 }, (_, i) => `/p${i}/`);
+    const site = await serve((origin) => ({ ...healthy(origin), '*': html('x'), '/sitemap-0.xml': xml('urlset', many.map((path) => `${origin}${path}`)) }));
+    expect((await check(site.origin, '--pages', '2')).output).toContain('(2 of 200000 visited)');
+    const stuck = await serve((origin) => ({ ...healthy(origin), '/sitemap-index.xml': xml('sitemapindex', Array.from({ length: 40 }, (_, i) => `${origin}/s${i}.xml`)), '*': { status: 403 } }));
+    const { code, output: text } = await check(stuck.origin);
+    expect(text).toContain('? Not checked: 30 more sitemap files');
+    expect(code).toBe(2);
+  });
+
+  test('a page that refreshes itself is not a loop', async () => {
+    const site = await serve((origin) => ({ ...healthy(origin), '/about/': html('About', '<meta http-equiv="refresh" content="1;url=/about/">') }));
+    expect((await check(site.origin)).output).toContain('0 errors, 0 warnings, 0 not checked.');
   });
 
   test('finds sitemap.xml when robots.txt names none', async () => {
@@ -395,6 +544,14 @@ describe('the address', () => {
     expect(await address('example.com', www)).toContain('✓ No problems');
   });
 
+  test('a homepage that sends visitors on to their language is fine', async () => {
+    const routes = { [HOME]: move('/en/', 302), 'https://example.com/en/': page, 'http://example.com/': move(HOME), 'https://www.example.com/': move(HOME) };
+    expect(await address(HOME, routes)).toContain('✓ No problems');
+    expect(await address(HOME, { ...routes, 'http://example.com/': move(HOME, 307) })).toContain('! http://example.com/ redirects with a temporary 307');
+    const site = await serve((origin) => ({ ...healthy(origin), '/': to('/en/', 302), '/en/': html('Home'), '/old/': to('/') }));
+    expect((await check(site.origin, ...(await oldList('/', '/old/')))).output).not.toContain('temporary');
+  });
+
   test('warns when they do not', async () => {
     const twice = await address(HOME, { [HOME]: page, 'http://example.com/': page, 'https://www.example.com/': page });
     expect(twice).toContain('! http://example.com/ shows the site without redirecting to https://example.com/');
@@ -402,8 +559,10 @@ describe('the address', () => {
     const mixed = await address(HOME, { [HOME]: page, 'http://example.com/': move(HOME, 302), 'https://www.example.com/': 'ENOTFOUND' });
     expect(mixed).toContain('! http://example.com/ redirects with a temporary 302; use 301 or 308');
     expect(mixed).toContain('! https://www.example.com/ does not work: the address does not exist (no DNS record)');
+    const WWW = 'https://www.example.com/';
+    expect(await address(WWW, { [WWW]: page, 'http://www.example.com/': move(WWW), [HOME]: 'ENOTFOUND' })).toContain('! https://example.com/ does not work');
     expect(await address(HOME, { [HOME]: page, 'http://example.com/': move(HOME), 'https://www.example.com/': move('https://parked.test/') })).toContain('leads to https://parked.test/, not to https://example.com/');
-    expect(await address('http://example.com', { 'http://example.com/': page, 'http://www.example.com/': move('http://example.com/') })).toContain('! http://example.com/ is not served over https');
+    expect(await address('http://example.com', { 'http://example.com/': page, 'http://www.example.com/': move('http://example.com/') })).toContain('! http://example.com/ does not redirect to https');
   });
 
   test('leaves an address with a port alone', async () => {
@@ -414,6 +573,8 @@ describe('the address', () => {
     expect(await address(HOME, { [HOME]: page, 'http://example.com/': 'ECONNREFUSED', 'https://www.example.com/': move(HOME) })).toContain('? Not checked: http://example.com/: the connection was refused');
     const blog = { 'https://blog.example.com/': page, 'http://blog.example.com/': move('https://blog.example.com/') };
     expect(await address('blog.example.com', { ...blog, 'https://www.blog.example.com/': 'ENOTFOUND' })).toContain('✓ No problems');
+    const uk = { 'https://example.co.uk/': page, 'http://example.co.uk/': move('https://example.co.uk/'), 'https://www.example.co.uk/': 'ENOTFOUND' };
+    expect(await address('example.co.uk', uk)).toContain('! https://www.example.co.uk/ does not work');
     expect(await address('blog.example.com', { ...blog, 'https://www.blog.example.com/': page })).toContain('! https://www.blog.example.com/ shows the site');
   });
 });
@@ -431,6 +592,7 @@ describe('the command', () => {
       [['check', 'https://user:secret@a.com'], 'user name or password is not supported'],
       [['check', 'a.com', '--pages', '0'], '--pages must be'],
       [['check', 'a.com', '--page', '3'], "Unknown option '--page'"],
+      [['check', 'a.com', '--old-urls', 'sitemap.xml.gz'], 'Unpack sitemap.xml.gz first'],
       [['check', 'a.com', '--old-urls', 'no-such-file.txt'], '--old-urls file not found: no-such-file.txt'],
     ] as const) {
       let output = '';
@@ -499,6 +661,13 @@ test('the same site is the same host, with or without www', () => {
   expect(isSameSite('https://example.com.evil.test/', 'https://example.com')).toBe(false);
   expect(isSameSite('https://example.com:8443/', 'https://example.com')).toBe(false);
   expect(isSameSite('ftp://example.com/', 'https://example.com')).toBe(false);
+});
+
+test('a page of some megabytes is read in seconds, not minutes', { timeout: 60_000 }, () => {
+  const body = '<p>Some <a href="/a">linked</a> words, <b>bold</b> and more.</p>'.repeat(60_000);
+  const start = performance.now();
+  expect(parsePage('/', `<body><main>${body}</main></body>`).wordCount).toBe(360_000);
+  expect(performance.now() - start).toBeLessThan(10_000);
 });
 
 test('a client can be made without options', () => {

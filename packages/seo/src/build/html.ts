@@ -65,14 +65,18 @@ const BLOCK = new Set([
 // separates them, e.g. `<a>FAQ</a><a>Blog</a>` after compressHTML removed the whitespace.
 const WORD_END = /[\p{L}\p{N}]$/u;
 const WORD_START = /^[\p{L}\p{N}]/u;
-const joinInline = (left: string, right: string): string =>
-  WORD_END.test(left) && WORD_START.test(right) ? `${left} ${right}` : left + right;
+// Looks only at the two ends that meet: testing all text so far at every step made a page of some megabytes take minutes.
+const joinInline = (pieces: readonly string[]): string =>
+  pieces
+    .filter(Boolean)
+    .map((piece, i, all) => (i > 0 && WORD_END.test((all[i - 1] as string).slice(-2)) && WORD_START.test(piece) ? ` ${piece}` : piece))
+    .join('');
 
 function visibleText(node: Node, hidden: ReadonlySet<string> = HIDDEN): string {
   if (node.nodeType === NodeType.TEXT_NODE) return node.text;
   const tag = (node as HTMLElement).tagName?.toLowerCase();
   if (node.nodeType !== NodeType.ELEMENT_NODE || hidden.has(tag)) return '';
-  const inner = node.childNodes.map((child) => visibleText(child, hidden)).reduce(joinInline, '');
+  const inner = joinInline(node.childNodes.map((child) => visibleText(child, hidden)));
   return BLOCK.has(tag) ? ` ${inner} ` : inner;
 }
 

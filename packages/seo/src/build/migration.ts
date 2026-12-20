@@ -132,7 +132,7 @@ async function readUrlFile(root: string, target: string, label: string, warn: Wa
   return children.flat();
 }
 
-function toOldUrl(entry: string): OldUrl {
+function toOldUrl(entry: string, isQueryKept: boolean): OldUrl {
   const trimmed = entry.trim();
   let url: URL;
   try {
@@ -140,14 +140,15 @@ function toOldUrl(entry: string): OldUrl {
   } catch {
     throw new Error(`[astrosuite-seo] migration.urls: "${entry}" is not a URL or path.`);
   }
-  return REMOTE.test(trimmed) && url.host ? { host: url.host, path: url.pathname } : { path: url.pathname };
+  const path = isQueryKept ? `${url.pathname}${url.search}` : url.pathname;
+  return REMOTE.test(trimmed) && url.host ? { host: url.host, path } : { path };
 }
 
-/** The unique old URLs: a list, or a sitemap / text file path relative to the project root. */
-export async function loadOldUrls(urls: string[] | string, root: string, warn: Warn): Promise<OldUrl[]> {
+/** The unique old URLs: a list, or a sitemap / text file path relative to the project root. A build has no pages per query, so it is dropped unless asked for. */
+export async function loadOldUrls(urls: string[] | string, root: string, warn: Warn, { isQueryKept = false } = {}): Promise<OldUrl[]> {
   const realRoot = Array.isArray(urls) ? root : await realpath(root);
   const entries = Array.isArray(urls) ? urls : await readUrlFile(realRoot, resolve(realRoot, urls), urls, warn, new Set());
-  const unique = new Map(entries.map(toOldUrl).map((u) => [`${u.host ?? ''}${u.path}`, u]));
+  const unique = new Map(entries.map((entry) => toOldUrl(entry, isQueryKept)).map((u) => [`${u.host ?? ''}${u.path}`, u]));
   return [...unique.values()];
 }
 

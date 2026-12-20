@@ -37,31 +37,34 @@ It needs no configuration and does not change your build. Nothing is sent anywhe
 | **Address** | | `http://` or the `www` twin does not redirect to the site, redirects with a temporary status, or does not work |
 | **Open to Google** | the homepage has `noindex` (in a meta tag or the `X-Robots-Tag` header) or is blocked by robots.txt; robots.txt answers with a server error | |
 | **Pages in the sitemap** | a page is missing, fails, loops, has `noindex` or is blocked by robots.txt | a page redirects; there is no sitemap, it is empty, or it lists another site; a page that does not exist does not answer 404 |
-| **Old URLs** | an old URL is missing, fails, loops or redirects to a page that does | a temporary redirect; more than three old URLs that end at the homepage, which [Google may treat as missing pages](https://developers.google.com/search/docs/crawling-indexing/site-move-with-url-changes) |
+| **Old URLs** | an old URL is missing, fails, loops or redirects to a page that does | a temporary redirect; a redirect that robots.txt keeps Google from seeing; more than three old URLs that end at the homepage, which [Google may treat as missing pages](https://developers.google.com/search/docs/crawling-indexing/site-move-with-url-changes) |
 
-- **Old URLs** come from a sitemap or a text file, read the same way as [`migration.urls`](migration.md). Only the path is used, on the site you name. When you moved to a new domain, the old domain itself is not visited, so try a few of its addresses by hand.
-- Some hosts answer every address with the same page. One made-up address is visited first, and an old URL that shows the same page counts as missing.
+- **Old URLs** come from a sitemap or a text file, read the same way as [`migration.urls`](migration.md). Each path is visited on the site you name, with its query (`/?p=12`) if it has one. When you moved to a new domain, the old domain itself is not visited, so try a few of its addresses by hand.
+- Some hosts answer every address with the same page. Made-up addresses are visited first, and an old URL or listed page that shows the same page counts as missing.
+- An old URL that leads to another site is listed, and not followed there.
 - robots.txt is read [the way Google reads it](https://developers.google.com/search/docs/crawling-indexing/robots/robots_txt), with the rules for Googlebot.
 - JavaScript is not run, so a redirect or `noindex` added by a script is not seen.
 
 ## Not checked is not broken
 
-Hosts and firewalls sometimes refuse automated visits. An address that answers 401, 403, 429 or 503, shows a bot check, or does not answer in 15 seconds is listed with `?` as not checked. It is not an error, but do look at it in a browser.
+Hosts and firewalls sometimes refuse automated visits. An address that answers 202, 401, 403, 429 or 503, shows a Cloudflare bot check, is an HTML page over 10 MB, or does not answer in 15 seconds is listed with `?` as not checked. It is not an error, but do look at it in a browser. When half of the pages or old URLs or more could not be checked, the exit code is 2, so a blocked run does not pass.
 
-The command is careful with your site: at most 5 requests at a time, one more try after a failure, and it stops after 10 addresses in a row that could not be checked.
+Some file hosts, such as Amazon S3 without permission to list files, answer 403 for a file that does not exist. The command notices this and says that refused addresses may be missing pages.
+
+The command is careful with your site: at most 5 requests at a time, one more try after a failure, and it stops after 10 addresses in a row, or 10 sitemap files, that could not be checked.
 
 ## Options
 
 | Option | |
 |---|---|
-| `--old-urls <file>` | An old sitemap, or a text file with one URL per line. All of them are visited. |
+| `--old-urls <file>` | An old sitemap (not a `.gz` file), or a text file with one URL per line. All of them are visited. |
 | `--pages <number>` | How many pages of the sitemap to visit, spread evenly over it. Default 50. |
 
 | Exit code | |
 |---|---|
 | `0` | No errors. There can be warnings, or some addresses that could not be checked. |
 | `1` | Errors were found. |
-| `2` | The site, its sitemap or the old URLs could not be checked, or the command was used in a wrong way. |
+| `2` | No errors, but the site, its sitemap, or half or more of the pages or old URLs could not be checked. Also when the command was used in a wrong way. |
 
 ## Before a launch
 

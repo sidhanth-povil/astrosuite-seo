@@ -22,7 +22,7 @@ ${DOCS}
 /** The result of a run, as exit codes. */
 const OK = 0;
 const FOUND_ERRORS = 1;
-const NOT_CHECKED = 2;
+export const NOT_CHECKED = 2;
 
 class UsageError extends Error {}
 
@@ -54,9 +54,10 @@ function readArguments(argv: readonly string[]): Arguments | undefined {
 
 async function readOldUrls(path: string, print: (text: string) => void): Promise<OldUrl[]> {
   const file = resolve(path);
-  const own = (message: string) => message.replace('[astrosuite-seo] ', '').replace('migration.urls', '--old-urls');
+  const own = (message: string) => message.replace('[astrosuite-seo] ', '').replace('migration.urls', '--old-urls').replace('Migration guard skipped', 'Skipped');
+  if (file.endsWith('.gz')) throw new UsageError(`Unpack ${path} first.`);
   try {
-    const oldUrls = await loadOldUrls(basename(file), dirname(file), (message) => print(`${own(message)}\n`));
+    const oldUrls = await loadOldUrls(basename(file), dirname(file), (message) => print(`${own(message)}\n`), { isQueryKept: true });
     if (oldUrls.length === 0) throw new Error(`No URLs found in ${path}.`);
     return oldUrls;
   } catch (error) {
