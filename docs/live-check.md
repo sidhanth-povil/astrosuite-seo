@@ -1,0 +1,100 @@
+# Live site check
+
+The build checks your files. This command checks the site your host really serves, so run it after a deploy:
+
+```sh
+npx astrosuite-seo check https://example.com
+```
+
+Moved a site to Astro? Give it the old sitemap, and every old URL is visited too:
+
+```sh
+npx astrosuite-seo check https://example.com --old-urls old-sitemap.xml
+```
+
+```
+Address (http and www of https://example.com/)
+  ✓ No problems
+
+Open to Google (homepage and robots.txt)
+  ✗ The homepage is hidden from Google: the X-Robots-Tag header says noindex
+
+Pages in the sitemap (37 of 37 visited)
+  ! /about redirects to /about/; list the final address instead
+
+Old URLs (66 of 66 visited)
+  ✗ /services/ redirects to /service/, which answers 404
+
+2 errors, 1 warning, 0 not checked.
+```
+
+It needs no configuration and does not change your build. Nothing is sent anywhere else: it only visits the site you name, with or without `www.`.
+
+## What it checks
+
+| | Error | Warning |
+|---|---|---|
+| **Address** | | `http://` or the `www` twin does not redirect to the site, redirects with a temporary status, or does not work |
+| **Open to Google** | the homepage has `noindex` (in a meta tag or the `X-Robots-Tag` header) or is blocked by robots.txt; robots.txt answers with a server error | |
+| **Pages in the sitemap** | a page is missing, fails, loops, has `noindex` or is blocked by robots.txt | a page redirects; there is no sitemap, it is empty, or it lists another site; a page that does not exist does not answer 404 |
+| **Old URLs** | an old URL is missing, fails, loops or redirects to a page that does | a temporary redirect; more than three old URLs that end at the homepage, which [Google may treat as missing pages](https://developers.google.com/search/docs/crawling-indexing/site-move-with-url-changes) |
+
+- **Old URLs** come from a sitemap or a text file, read the same way as [`migration.urls`](migration.md). Only the path is used, on the site you name. When you moved to a new domain, the old domain itself is not visited, so try a few of its addresses by hand.
+- Some hosts answer every address with the same page. One made-up address is visited first, and an old URL that shows the same page counts as missing.
+- robots.txt is read [the way Google reads it](https://developers.google.com/search/docs/crawling-indexing/robots/robots_txt), with the rules for Googlebot.
+- JavaScript is not run, so a redirect or `noindex` added by a script is not seen.
+
+## Not checked is not broken
+
+Hosts and firewalls sometimes refuse automated visits. An address that answers 401, 403, 429 or 503, shows a bot check, or does not answer in 15 seconds is listed with `?` as not checked. It is not an error, but do look at it in a browser.
+
+The command is careful with your site: at most 5 requests at a time, one more try after a failure, and it stops after 10 addresses in a row that could not be checked.
+
+## Options
+
+| Option | |
+|---|---|
+| `--old-urls <file>` | An old sitemap, or a text file with one URL per line. All of them are visited. |
+| `--pages <number>` | How many pages of the sitemap to visit, spread evenly over it. Default 50. |
+
+| Exit code | |
+|---|---|
+| `0` | No errors. There can be warnings, or some addresses that could not be checked. |
+| `1` | Errors were found. |
+| `2` | The site, its sitemap or the old URLs could not be checked, or the command was used in a wrong way. |
+
+## Before a launch
+
+You can run it on a preview deploy to test the redirects on the real host before anyone sees them. A preview is meant to be hidden from Google, so expect that error there, and exit code 1. A preview behind a login can't be checked.
+
+## In GitHub Actions
+
+The check must run when the new version is live, or it looks at the old one. If a workflow of yours deploys the site, add it as the step after the deploy:
+
+```yaml
+- run: npx astrosuite-seo check https://example.com --old-urls old-sitemap.xml
+```
+
+If Vercel deploys it, Vercel [tells GitHub when a deployment is done](https://vercel.com/docs/git/vercel-for-github#repository-dispatch-events):
+
+```yaml
+name: Check the live site
+on:
+  repository_dispatch:
+    types: ['vercel.deployment.success']
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.event.client_payload.environment == 'production'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx astrosuite-seo check https://example.com --old-urls old-sitemap.xml
+```
+
+On Netlify, Cloudflare and other hosts that deploy by themselves, run it by hand after a launch, or every day with `on: schedule`.

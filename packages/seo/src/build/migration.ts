@@ -67,7 +67,7 @@ function decodeXml(text: string): string {
 }
 
 /** Every `<loc>` value, CDATA unwrapped. A linear indexOf scan: a regex here backtracks badly on an unclosed `<loc>`. */
-function sitemapLocs(xml: string): string[] {
+export function sitemapLocs(xml: string): string[] {
   const locs: string[] = [];
   for (let start = xml.indexOf('<loc>'); start !== -1; start = xml.indexOf('<loc>', start)) {
     const end = xml.indexOf('</loc>', start + 5);
