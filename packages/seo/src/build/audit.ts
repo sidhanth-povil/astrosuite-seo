@@ -133,13 +133,14 @@ function checkPage(p: Page, options: AuditOptions): Issue[] {
 
 const LEVEL = { warn: 'warning', error: 'error' } as const;
 
+/** True for a page in `audit.ignore`. Patterns are matched like robots.txt rules, against the percent-encoded path. */
+export const isIgnoredPage = (page: string, ignore: readonly string[]): boolean => isDisallowedPath(new URL(page, 'http://x').pathname, ignore);
+
 /** Applies `audit.ignore` and `audit.rules`: drops issues on ignored pages and of rules that are off, and sets configured levels. */
 function configured(issues: Issue[], { rules = {}, ignore = [] }: AuditOptions): Issue[] {
-  // Patterns are matched like robots.txt rules, against the percent-encoded path.
-  const isIgnored = (page: string) => isDisallowedPath(new URL(page, 'http://x').pathname, ignore);
   return issues.flatMap((issue) => {
     const setting = rules[issue.rule];
-    if (setting === 'off' || isIgnored(issue.page)) return [];
+    if (setting === 'off' || isIgnoredPage(issue.page, ignore)) return [];
     return [setting ? { ...issue, level: LEVEL[setting] } : issue];
   });
 }

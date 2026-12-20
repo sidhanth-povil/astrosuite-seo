@@ -5,6 +5,7 @@ import { pathInsideRoot } from './paths.js';
 import { matchRules, type RedirectRule } from './match-worker.js';
 import { astroRedirectPattern, hasUnreadNetlifyRules, hasUnreadVercelRules, parseNetlifyToml, parseRedirectsFile, parseVercelJson } from './redirects.js';
 import { hostInputs, isBuilt, siteInputs, type OldUrl } from './url-forms.js';
+import type { OldUrls } from './score.js';
 
 /** Old URLs (or a project file listing them) that must still resolve after the move to Astro. */
 export interface MigrationOptions {
@@ -37,6 +38,8 @@ export type BuiltSite = Pick<LandingSite, 'redirectPages' | 'ignore' | 'url'>;
 
 export interface MigrationResult extends Landings {
   total: number;
+  /** Old paths checked, each counted once, and how many of them still lead to a page. */
+  paths: OldUrls;
   /** Old paths with no built page and no redirect, as listed (pathname only). */
   missing: string[];
 }
@@ -270,5 +273,7 @@ export async function checkMigration(
       isIncomplete: redirects.isIncomplete || functions.isAnyPath || hasUnknownHost || Boolean(project.hasServerFallback),
     },
   );
-  return { total: urls.length, missing: [...new Set(missing)], ...landings };
+  const lost = new Set([...missing, ...landings.dead.map((d) => d.path)]);
+  const count = new Set(urls.map((u) => u.path)).size;
+  return { total: urls.length, paths: { total: count, covered: count - lost.size }, missing: [...new Set(missing)], ...landings };
 }

@@ -119,7 +119,7 @@ seo({ sitemap: false, robots: false, llms: false })
 | Baseline: fail only on new problems | ✅ | ✅ | | | |
 | Writes robots.txt, sitemap, llms.txt | ✅ | | | ✅ | |
 | Meta tag component | ✅ | | | ✅ | ✅ |
-| HTML report and score | | ✅ | ✅ | ✅ | |
+| HTML report and score | ✅ | ✅ | ✅ | ✅ | |
 | Checks the live site after a deploy | | | ✅ | ✅ | |
 
 Based on each package's own documentation in December 2026. Something wrong or out of date? [Open an issue](https://github.com/sidhanth-povil/astrosuite-seo/issues).

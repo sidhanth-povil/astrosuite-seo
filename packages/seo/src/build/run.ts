@@ -24,6 +24,7 @@ import {
   type Problem,
 } from './problems.js';
 import { writeReport } from './report.js';
+import { checksOff, scoredPages, siteScore, type OldUrls, type SiteResult } from './score.js';
 import { suggestPages } from './suggest.js';
 
 const MAX_LISTED = 20;
@@ -127,8 +128,8 @@ async function migrationGuard(
   base: string,
   logger: AstroIntegrationLogger,
   links: Pick<BuiltSite, 'ignore' | 'url'>,
-): Promise<{ problems: Problem[]; failure?: string | undefined }> {
-  const { total, missing, dead, home } = await checkMigration(options, project, files, base, (m) => logger.warn(m), { ...links, redirectPages: redirectPages(pages, base) });
+): Promise<{ problems: Problem[]; failure?: string | undefined; oldUrls?: OldUrls | undefined }> {
+  const { total, paths, missing, dead, home } = await checkMigration(options, project, files, base, (m) => logger.warn(m), { ...links, redirectPages: redirectPages(pages, base) });
   const fails = Boolean(options.failOnMissing);
   if (total === 0) {
     // An empty list must not pass as "all covered": CI would go green having checked nothing.
@@ -140,7 +141,7 @@ async function migrationGuard(
   const prefix = base.replace(/\/$/, '');
   const found = suggestPages([...missing, ...dead.map((d) => d.path)], pages);
   const suggestions = new Map([...found].map(([from, to]) => [from, `${prefix}${project.trailingSlash === 'never' ? withoutSlash(to) : to}`]));
-  return { problems: [...migrationProblems(missing, fails, suggestions), ...deadRedirectProblems(dead, suggestions), ...homeRedirectProblems(home)] };
+  return { oldUrls: paths, problems: [...migrationProblems(missing, fails, suggestions), ...deadRedirectProblems(dead, suggestions), ...homeRedirectProblems(home)] };
 }
 
 /** The broken links left once those a host redirect file (`_redirects`, `vercel.json`, `netlify.toml`) serves are taken out. */
@@ -188,10 +189,11 @@ async function collectProblems(
   base: string,
   logger: AstroIntegrationLogger,
   project?: MigrationProject,
-): Promise<{ problems: Problem[]; failures: string[] }> {
+): Promise<{ problems: Problem[]; failures: string[]; oldUrls: OldUrls | undefined }> {
   const { files, pages } = site;
   const problems: Problem[] = [];
   const failures: string[] = [];
+  let oldUrls: OldUrls | undefined;
   if (config.linkCheck !== false) {
     // @astrojs/sitemap writes its files after this hook runs.
     const generated = config.sitemap !== false && config.url ? ['/sitemap-'] : [];
@@ -218,13 +220,14 @@ async function collectProblems(
     });
     problems.push(...result.problems);
     if (result.failure) failures.push(result.failure);
+    oldUrls = result.oldUrls;
   }
-  return { problems, failures };
+  return { problems, failures, oldUrls };
 }
 
 /**
  * Runs the post-build checks and returns the site paths of noindex pages, for the sitemap filter.
- * `project` (root, public dir, Astro redirects) is needed by the migration guard, baseline mode and the JSON report.
+ * `project` (root, public dir, Astro redirects) is needed by the migration guard, baseline mode and the JSON and HTML reports.
  */
 export async function runBuildChecks(
   config: ResolvedConfig,
@@ -241,8 +244,8 @@ export async function runBuildChecks(
   if (!config.indexable) await markPreviewPages(dir, site.pages);
   if (isNothingToCheck) return [];
   if (config.baseline !== false && !project) throw new Error('[astrosuite-seo] Baseline mode needs the Astro project paths.');
-  if (config.report !== false && config.report.json !== false && !project) {
-    throw new Error('[astrosuite-seo] The JSON report needs the Astro project paths.');
+  if (config.report !== false && (config.report.json !== false || config.report.html !== false) && !project) {
+    throw new Error('[astrosuite-seo] The JSON and HTML reports need the Astro project paths.');
   }
   const baseline = await openBaseline(config.baseline, project?.root ?? '', logger);
 
@@ -263,7 +266,13 @@ export async function runBuildChecks(
   const isUpdating = await baseline.finish();
   if (config.report !== false) {
     const print = (text: string) => void process.stdout.write(text);
-    await writeReport(problems, config.report, { root: project?.root ?? '', env: process.env, print });
+    const pages = scoredPages(site.pages, config);
+    const result: SiteResult = { score: siteScore(pages, problems), pages: pages.length, off: checksOff(config), oldUrls: collected.oldUrls };
+    if (result.score !== null) logger.info(`SEO score: ${result.score}/100 (average of ${plural(result.pages, 'page')}, not a Google score).`);
+    const siteName = config.url ? new URL(config.url).host : config.site.name;
+    const publicDirs = [fileURLToPath(dir), ...(project ? [project.publicDir] : [])];
+    await writeReport(problems, config.report, { root: project?.root ?? '', publicDirs, siteName, result, env: process.env, print });
+    if (config.report.html !== false) logger.info(`SEO report written to ${config.report.html}.`);
   }
   if (failures.length && !isUpdating) throw new Error(`[astrosuite-seo] Build failed: ${failures.join(', ')}. See the warnings above.`);
   return site.pages.filter((p) => p.noindex).map((p) => p.path);
