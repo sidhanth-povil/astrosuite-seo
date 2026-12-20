@@ -405,11 +405,11 @@ describe('open to Google', () => {
 
   test('looks at the page that a redirect in the sitemap leads to', async () => {
     const hidden = { ...html('About'), headers: { 'content-type': 'text/html', 'x-robots-tag': 'noindex' } };
-    const site = (robots: string) => serve((origin) => ({ ...healthy(origin), '/about': to('/about/'), '/about/': hidden, '/robots.txt': { body: robots }, '/sitemap-index.xml': xml('urlset', [`${origin}/about`, `${origin}/about/`]) }));
+    const site = (robots: string) => serve((origin) => ({ ...healthy(origin), '/about': to('/about/'), '/us': to('/about/'), '/about/': hidden, '/robots.txt': { body: robots }, '/sitemap-index.xml': xml('urlset', [`${origin}/about`, `${origin}/us`]) }));
     const text = (await check((await site('User-agent: *\nDisallow: /about/')).origin)).output;
     expect(text).toContain('✗ /about/ is hidden from Google: the X-Robots-Tag header says noindex');
     expect(text).toContain('✗ /about/ is blocked by robots.txt');
-    expect(text).toContain('2 errors, 1 warning,');
+    expect(text).toContain('2 errors, 2 warnings,');
   });
 
   test('reads a homepage that does not say what it is', async () => {
