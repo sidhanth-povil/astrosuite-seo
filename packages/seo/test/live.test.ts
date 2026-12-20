@@ -239,6 +239,8 @@ describe('old URLs', () => {
     expect(asked.map((url) => new URL(url).hostname).filter((host) => !['example.com', 'www.example.com'].includes(host))).toEqual([]);
     const site = await serve(healthy);
     expect((await check(site.origin, ...(await oldList('Note: nothing else')))).code).toBe(2);
+    expect((await check(site.origin, ...(await oldList('Note: a', 'Note: b', '/about/')))).code).toBe(2);
+    expect((await check(site.origin, ...(await oldList('Note: a', '/', '/about/')))).code).toBe(0);
   });
 
   test('does not visit another site, also not through a path that looks like one', async () => {
@@ -463,6 +465,45 @@ describe('the sitemap', () => {
     expect(code).toBe(2);
   });
 
+  test('one sitemap file that can not be read is listed, and the rest still counts', async () => {
+    for (const blog of [(_: string) => 'https://blog.test/sitemap.xml', (origin: string) => `${origin}/blog.xml`]) {
+      const site = await serve((origin) => ({ ...healthy(origin), '/blog.xml': { status: 503 }, '/robots.txt': { body: `Sitemap: ${origin}/sitemap-0.xml\nSitemap: ${blog(origin)}` } }));
+      const { code, output: text } = await check(site.origin);
+      expect(text).toContain('? Not checked: Sitemap');
+      expect(text).toContain('(2 of 2 visited)');
+      expect(code).toBe(0);
+    }
+  });
+
+  test('reads every sitemap when the homepage sends visitors on to their language', async () => {
+    const text = await output((origin) => ({
+      '/': to('/en/', 302), '/en/': html('Home'), '/robots.txt': { body: `Sitemap: ${origin}/en/sitemap.xml\nSitemap: ${origin}/fr/sitemap.xml` },
+      '/en/sitemap.xml': xml('urlset', [`${origin}/en/`]), '/fr/sitemap.xml': xml('urlset', [`${origin}/fr/gone/`, `${origin}/en/`]),
+    }));
+    expect(text).toContain('✗ /fr/gone/ answers 404');
+    expect(text).toContain('(2 of 2 visited)');
+  });
+
+  test('names the failing sitemap of a site in a folder', async () => {
+    const site = await serve((origin) => ({ ...healthy(origin), '/proj/': html('Project'), '/proj/sitemap-index.xml': { status: 500 } }));
+    expect((await check(`${site.origin}/proj/`)).output).toMatch(/\? Not checked: Sitemap .*\/proj\/sitemap-index.xml: it answers 500/);
+  });
+
+  test('a listed page that shows the homepage is a warning when missing pages do too', async () => {
+    const { '/': home = {} } = healthy('');
+    const site = await serve((origin) => ({ ...healthy(origin), '*': home, '/sitemap-0.xml': xml('urlset', [`${origin}/en/`, `${origin}/about/`]) }));
+    const { code, output: text } = await check(site.origin, ...(await oldList('/index.html', '/index.html?a=1')));
+    expect(text).toContain('! /en/ shows the homepage, as every address that does not exist does here');
+    expect(text).toContain('0 errors, 2 warnings, 0 not checked.');
+    expect(code).toBe(0);
+  });
+
+  test('says when a missing page can not be recognised', async () => {
+    const text = await output((origin) => ({ '*': { status: 403 }, '/sitemap-0.xml': xml('urlset', [`${origin}/`, `${origin}/about/`, `${origin}/gone/`]) }));
+    expect(text).toContain('? Not checked: /gone/: access was refused (403)');
+    expect(text).toContain('those refused above may be missing pages');
+  });
+
   test('names a sitemap that robots.txt puts on another host', async () => {
     const text = await output(() => ({ '/robots.txt': { body: 'Sitemap: https://cdn.test/map.xml\nSitemap: x:.evil.test/a' } }));
     expect(text).toContain('? Not checked: Sitemap https://cdn.test/map.xml: it is on another site, which was not visited');
@@ -495,7 +536,7 @@ describe('the sitemap', () => {
     const many = Array.from({ length: 200_000 }, (_, i) => `/p${i}/`);
     const site = await serve((origin) => ({ ...healthy(origin), '*': html('x'), '/sitemap-0.xml': xml('urlset', many.map((path) => `${origin}${path}`)) }));
     expect((await check(site.origin, '--pages', '2')).output).toContain('(2 of 200000 visited)');
-    const stuck = await serve((origin) => ({ ...healthy(origin), '/sitemap-index.xml': xml('sitemapindex', Array.from({ length: 40 }, (_, i) => `${origin}/s${i}.xml`)), '*': { status: 403 } }));
+    const stuck = await serve((origin) => ({ ...healthy(origin), '/sitemap-index.xml': xml('sitemapindex', [`${origin}/sitemap-0.xml`, ...Array.from({ length: 40 }, (_, i) => `${origin}/s${i}.xml`)]), '*': { status: 403 } }));
     const { code, output: text } = await check(stuck.origin);
     expect(text).toContain('? Not checked: 30 more sitemap files');
     expect(code).toBe(2);

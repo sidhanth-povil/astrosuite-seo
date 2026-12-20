@@ -28,6 +28,8 @@ type Page = Extract<Visit, { kind: 'page' }>;
 interface Site {
   home: Page;
   origin: string;
+  /** The folder of the address that was asked for, `/` for a whole domain. */
+  folder: string;
   robots: RobotsTxt;
   isHomeBlocked: boolean;
   /** Where an address that does not exist leads. */
@@ -68,8 +70,10 @@ function failure(visit: Visit, origin: string): string | undefined {
 const notChecked = (visits: readonly Visit[], origin: string): string[] =>
   visits.flatMap((visit) => (visit.kind === 'unknown' ? [`${short(visit.start, origin)}: ${visit.reason}`] : []));
 
-/** True when `url` shows the homepage. A static host ignores the query, so `/?p=12` shows it too. */
-const isHome = (url: string, { home, origin }: Site): boolean => [home.url, `${origin}/`].includes(url.replace(/\?.*$/, ''));
+const withoutIndex = (url: string): string => url.replace(/\?.*$/, '').replace(/\/index\.html?$/, '/');
+
+/** True when `url` is the homepage, also as `/index.html`. A static host ignores the query, so `/?p=12` shows it too. */
+const isHome = (url: string, { home, origin }: Site): boolean => [withoutIndex(home.url), `${origin}/`].includes(withoutIndex(url));
 
 /** True when the visit shows what an address that does not exist shows. Some hosts answer every address with one page. */
 const isNotFoundPage = (visit: Visit, site: Site): boolean =>
@@ -160,10 +164,13 @@ function checkHomepage({ home, origin, isHomeBlocked }: Site, robotsFile: Visit)
 const sample = (values: readonly string[], size: number): string[] =>
   values.length <= size ? [...values] : Array.from({ length: size }, (_, i) => values[Math.floor((i * values.length) / size)] as string);
 
+/** True when the host answers a missing page with the homepage, so this one is either missing or a real copy of it. */
+const isLikeHome = (visit: Visit, site: Site): boolean => isNotFoundPage(visit, site) && isOk(site.missing) && site.missing.fingerprint === site.home.fingerprint;
+
 /** Errors of a page that the sitemap sends Google to. What is wrong on the whole site is not repeated for each page. */
 function pageErrors(visit: Visit, site: Site): string[] {
   const { home, origin, robots, isHomeBlocked } = site;
-  const problem = problemOf(visit, site);
+  const problem = isLikeHome(visit, site) ? undefined : problemOf(visit, site);
   const hiddenBy = isOk(visit) && visit.hiddenBy !== home.hiddenBy ? visit.hiddenBy : undefined;
   const addresses = [...new Set([visit.start, ...(visit.kind === 'page' ? [visit.url] : [])])];
   return [
@@ -174,12 +181,13 @@ function pageErrors(visit: Visit, site: Site): string[] {
 }
 
 async function checkPages(site: Site, limit: number, client: Client): Promise<Section> {
-  const { home, origin, robots, missing } = site;
-  const sitemap = await readSitemap(robots.sitemaps, home.url, client);
+  const { origin, folder, robots, missing } = site;
+  const sitemap = await readSitemap(robots.sitemaps, origin, folder, client);
   const isForOtherSite = sitemap.pages.length > 0 && !sitemap.pages.some((url) => isSameSite(url, origin));
-  const listed = sitemap.pages.filter((url) => isForOtherSite || isSameSite(url, origin)).map((url) => onSite(url, origin));
-  const { visits, unknown, isIncomplete } = visited(await client.visitAll(sample([...new Set(listed)], limit)), origin);
+  const listed = [...new Set(sitemap.pages.filter((url) => isForOtherSite || isSameSite(url, origin)).map((url) => onSite(url, origin)))];
+  const { visits, unknown, isIncomplete } = visited(await client.visitAll(sample(listed, limit)), origin);
   const redirecting = visits.filter((visit) => (isOk(visit) && visit.hops > 0) || visit.kind === 'elsewhere');
+  const uncertain = missing.kind === 'unknown' ? doubt(site, visits) : undefined;
   const isEmpty = sitemap.pages.length === 0 && sitemap.warnings.length === 0 && sitemap.unknown.length === 0;
   return {
     title: 'Pages in the sitemap',
@@ -190,10 +198,11 @@ async function checkPages(site: Site, limit: number, client: Client): Promise<Se
       ...(isEmpty ? ['The sitemap lists no pages'] : []),
       ...(isForOtherSite ? [`The sitemap lists pages of ${new URL(sitemap.pages[0] as string).host}, not of this site; the same paths were checked here`] : []),
       ...redirecting.map((visit) => `${short(visit.start, origin)} redirects to ${'url' in visit ? short(visit.url, origin) : ''}; list the final address instead`),
+      ...visits.filter((visit) => isLikeHome(visit, site)).map((visit) => `${short(visit.start, origin)} shows the homepage, as every address that does not exist does here`),
       ...(isOk(missing) ? [`A page that does not exist ${missing.hops > 0 ? `redirects to ${short(missing.url, origin)}` : `answers ${missing.status}`} instead of answering 404`] : []),
     ],
-    unknown: [...sitemap.unknown, ...unknown],
-    isIncomplete: isIncomplete || sitemap.unknown.length > 0,
+    unknown: [...sitemap.unknown, ...unknown, ...(uncertain ? [uncertain] : [])],
+    isIncomplete: isIncomplete || sitemap.isIncomplete,
   };
 }
 
@@ -201,7 +210,7 @@ async function checkPages(site: Site, limit: number, client: Client): Promise<Se
 function doubt({ missing, isMissingVaried }: Site, visits: readonly Visit[]): string | undefined {
   if (isMissingVaried) return 'an address that does not exist answers 200 with a page that keeps changing, so a missing page can look like a real one';
   if (missing.kind !== 'unknown') return undefined;
-  // Some file hosts refuse what they do not have. That only matters when an old URL was refused too.
+  // Some file hosts refuse what they do not have. That only matters when one of `visits` was refused too.
   if (missing.code === '403' && !visits.some((visit) => visit.kind === 'unknown' && visit.code === '403')) return undefined;
   const meaning = missing.code === '403' ? 'those refused above may be missing pages' : 'a missing page can look like a real one';
   return `for an address that does not exist, ${missing.reason}, so ${meaning}`;
@@ -248,7 +257,7 @@ async function checkOldUrls(oldUrls: readonly OldUrl[], site: Site, client: Clie
       ...(unreadable > 0 ? [`${count(unreadable, 'line')} of the list ${unreadable === 1 ? 'is' : 'are'} not a web address`] : []),
       ...(uncertain ? [uncertain] : []),
     ],
-    isIncomplete: isIncomplete || uncertain !== undefined || elsewhere.length === visits.length,
+    isIncomplete: isIncomplete || uncertain !== undefined || elsewhere.length === visits.length || unreadable * 2 >= oldUrls.length,
   };
 }
 
@@ -271,7 +280,7 @@ export async function checkSite({ url, pages, oldUrls }: LiveCheckOptions, clien
   const [robotsFile, missing, alsoMissing] = await Promise.all([client.visit(`${origin}/robots.txt`, { withText: true }), client.visit(madeUp()), client.visit(madeUp())]);
   const robots = isOk(robotsFile) && robotsFile.text !== undefined ? parseRobotsTxt(robotsFile.text) : NO_ROBOTS;
   const isMissingVaried = isOk(missing) && (missing.fingerprint === undefined || !isOk(alsoMissing) || missing.fingerprint !== alsoMissing.fingerprint);
-  const site: Site = { home, origin, robots, isHomeBlocked: isBlocked(robots, home.url), missing, isMissingVaried };
+  const site: Site = { home, origin, folder: new URL(url).pathname, robots, isHomeBlocked: isBlocked(robots, home.url), missing, isMissingVaried };
   const sections = [await checkAddress(site, client), checkHomepage(site, robotsFile), await checkPages(site, pages, client)];
   return { url: home.url, sections: oldUrls ? [...sections, await checkOldUrls(oldUrls, site, client)] : sections };
 }

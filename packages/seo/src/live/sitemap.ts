@@ -6,6 +6,8 @@ export interface LiveSitemap {
   pages: string[];
   warnings: string[];
   unknown: string[];
+  /** True when no page could be read, or reading stopped early. One file that fails is only listed. */
+  isIncomplete: boolean;
 }
 
 const MAX_FILES = 50;
@@ -49,9 +51,9 @@ async function readFirst(candidates: readonly string[], client: Client): Promise
 }
 
 /** Reads every sitemap file, starting with `queue`: places where one may be, as alternatives for each other. */
-async function readAll(queue: (readonly string[])[], origin: string, client: Client): Promise<LiveSitemap> {
+async function readAll(queue: (readonly string[])[], origin: string, client: Client): Promise<Omit<LiveSitemap, 'isIncomplete'>> {
   const seen = new Set(queue.flat());
-  let result: LiveSitemap = { pages: [], warnings: [], unknown: [] };
+  let result: Omit<LiveSitemap, 'isIncomplete'> = { pages: [], warnings: [], unknown: [] };
   for (let files = 0; queue.length > 0; files += 1) {
     if (files === MAX_FILES) return { ...result, warnings: [...result.warnings, `The sitemap has more than ${MAX_FILES} files; the rest was not read.`] };
     if (result.unknown.length >= MAX_UNKNOWN_IN_A_ROW) return { ...result, unknown: [...result.unknown, `${queue.length} more sitemap files`] };
@@ -77,15 +79,18 @@ async function readAll(queue: (readonly string[])[], origin: string, client: Cli
   return result;
 }
 
-/** Reads the sitemap of the site whose homepage is `home`, from where robots.txt says it is or from the usual places. */
-export async function readSitemap(listed: readonly string[], home: string, client: Client): Promise<LiveSitemap> {
-  const { origin, pathname } = new URL(home);
-  const places = (folder: string) => [`${origin}${folder}sitemap-index.xml`, `${origin}${folder}sitemap.xml`];
-  if (pathname !== '/') {
-    // A site in a folder shares its robots.txt with other sites on the domain, so its own sitemap comes first.
-    const own = await readAll([places(pathname.replace(/\/?$/, '/'))], origin, client);
-    if (own.pages.length > 0) return own;
-  }
+const withVerdict = (sitemap: Omit<LiveSitemap, 'isIncomplete'>): LiveSitemap => {
+  const { pages, unknown } = sitemap;
+  return { ...sitemap, isIncomplete: unknown.length > 0 && (pages.length === 0 || unknown.length > MAX_UNKNOWN_IN_A_ROW) };
+};
+
+/** Reads the sitemap of the site in `folder`, from where robots.txt says it is or from the usual places. */
+export async function readSitemap(listed: readonly string[], origin: string, folder: string, client: Client): Promise<LiveSitemap> {
+  const places = (path: string) => [`${origin}${path}sitemap-index.xml`, `${origin}${path}sitemap.xml`];
+  // A site in a folder shares its robots.txt with other sites on the domain, so its own sitemap comes first.
+  const own = folder === '/' ? undefined : await readAll([places(folder.replace(/\/?$/, '/'))], origin, client);
+  if (own && own.pages.length > 0) return withVerdict(own);
   const named = unique(listed.map((url) => URL.parse(url, origin)?.href ?? '').filter(isWebAddress));
-  return readAll(named.length > 0 ? named.map((url) => [url]) : [places('/')], origin, client);
+  const shared = await readAll(named.length > 0 ? named.map((url) => [url]) : [places('/')], origin, client);
+  return withVerdict({ ...shared, unknown: [...(own?.unknown ?? []), ...shared.unknown] });
 }
