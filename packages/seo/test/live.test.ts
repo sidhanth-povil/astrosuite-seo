@@ -617,6 +617,13 @@ describe('the address', () => {
     expect(await address('http://example.com', { 'http://example.com/': page, 'http://www.example.com/': move('http://example.com/') })).toContain('! http://example.com/ does not redirect to https');
   });
 
+  test('a site in a folder is asked for in its folder', async () => {
+    const PROJECT = 'https://user.github.io/proj/';
+    const routes = { [PROJECT]: page, 'http://user.github.io/proj/': move(PROJECT) };
+    expect(await address(PROJECT, routes)).toBe(`Address (http and www of ${PROJECT})\n  ✓ No problems\n\n`);
+    expect(await address(PROJECT, { [PROJECT]: page, 'http://user.github.io/proj/': page })).toContain('! http://user.github.io/proj/ shows the site without redirecting');
+  });
+
   test('leaves an address with a port alone', async () => {
     expect(await address('https://example.com:8443', { 'https://example.com:8443/': page })).toBe('Address (only checked for a domain name without a port)\n  ✓ No problems\n\n');
   });

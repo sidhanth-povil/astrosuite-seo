@@ -104,13 +104,13 @@ interface Variant {
 const SHARED_ENDING = /\.(?:ac|co|com|edu|gov|net|org)\.[a-z]{2}$/;
 
 /** The other ways people type the address: with http, and with or without `www.`. */
-function variants(origin: string): Variant[] {
+function variants(origin: string, folder: string): Variant[] {
   const { hostname, protocol, port } = new URL(origin);
   if (port || !hostname.includes('.') || isIP(hostname.replace(/^\[|\]$/g, ''))) return [];
   const hasWww = hostname.startsWith('www.');
   const twin = hasWww ? hostname.slice(4) : `www.${hostname}`;
-  const other = { url: `${protocol}//${twin}/`, isGuess: !hasWww && hostname.replace(SHARED_ENDING, '.x').split('.').length > 2 };
-  return [...(protocol === 'https:' ? [{ url: `http://${hostname}/`, isGuess: false }] : []), other];
+  const other = { url: `${protocol}//${twin}${folder}`, isGuess: !hasWww && hostname.replace(SHARED_ENDING, '.x').split('.').length > 2 };
+  return [...(protocol === 'https:' ? [{ url: `http://${hostname}${folder}`, isGuess: false }] : []), other];
 }
 
 /** Failures that visitors get too, so they are not the site keeping this check out. */
@@ -131,13 +131,13 @@ function addressProblem({ url, isGuess }: Variant, visit: Visit, origin: string)
   return VISITOR_FAILURES.has(visit.code ?? '') ? { warning: `${url} does not work: ${visit.reason}` } : { unknown: `${url}: ${visit.reason}` };
 }
 
-async function checkAddress({ origin }: Site, client: Client): Promise<Section> {
-  const others = variants(origin);
+async function checkAddress({ origin, folder }: Site, client: Client): Promise<Section> {
+  const others = variants(origin, folder);
   const problems = await Promise.all(others.map(async (variant) => addressProblem(variant, await client.visit(variant.url), origin)));
   const isInsecure = others.length > 0 && origin.startsWith('http:');
   return {
     title: 'Address',
-    summary: others.length > 0 ? `http and www of ${origin}/` : 'only checked for a domain name without a port',
+    summary: others.length > 0 ? `http and www of ${origin}${folder}` : 'only checked for a domain name without a port',
     errors: [],
     warnings: [...(isInsecure ? [`${origin}/ does not redirect to https`] : []), ...problems.flatMap(({ warning }) => warning ?? [])],
     unknown: problems.flatMap(({ unknown }) => unknown ?? []),
