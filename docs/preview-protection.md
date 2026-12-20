@@ -1,5 +1,13 @@
 # Preview protection
 
+**Your host may already cover you.** Vercel, Netlify (Deploy Previews), Cloudflare and Render send an `X-Robots-Tag: noindex` header on their standard preview URLs. They don't send it everywhere:
+
+- [Vercel](https://vercel.com/docs/deployments/environments): not on a custom domain assigned to a branch, such as `staging.example.com`.
+- [Netlify](https://docs.netlify.com/deploy/deploy-overview/): not on the latest deploy of a branch (branch deploys).
+- [Cloudflare Workers](https://developers.cloudflare.com/workers/previews/custom-domains/): not on custom preview domains.
+
+This feature marks the build itself, so it applies there too.
+
 When a build runs as a preview on a known host, the site is marked not indexable:
 
 | Host | Detected by | Indexable when |
@@ -25,6 +33,6 @@ On a preview, robots.txt becomes `Disallow: /` and every built HTML page gets a 
 
 The audit, link check, sitemap and `llms.txt` work on a preview as they do in production, so `failOnError` catches a problem before you merge. Only pages you marked `noindex` yourself are skipped.
 
-`Disallow: /` keeps crawlers, AI ones included, from reading a preview at all. A search engine can still list the bare address of a blocked page, without its content, when another site links to it. If a preview must stay private, put it behind your host's access protection.
+`Disallow: /` keeps crawlers, AI ones included, from reading a preview at all. It also keeps them from seeing a `noindex`, [because a blocked page is not read](https://developers.google.com/search/docs/crawling-indexing/block-indexing): a search engine can still list the bare address of a blocked page, without its content, when another site links to it. If a preview must stay private, put it behind your host's access protection.
 
 On any other host, set the environment variable `SEO_INDEXABLE=false` for preview or staging builds (and `SEO_INDEXABLE=true` to force indexing). It wins over the host detection above. The `indexable: true` or `false` option wins over both.

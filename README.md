@@ -1,6 +1,6 @@
 # AstroSuite SEO
 
-**SEO checks for every [Astro](https://astro.build) build.** Hides preview deploys from search engines, catches old URLs you lose in a migration, and finds broken links and missing tags before they go live.
+**SEO checks for every [Astro](https://astro.build) build.** Finds broken links, missing tags and old URLs you lose in a migration, and can fail the build before they go live.
 
 [![npm](https://img.shields.io/npm/v/astrosuite-seo)](https://www.npmjs.com/package/astrosuite-seo)
 [![CI](https://github.com/sidhanth-povil/astrosuite-seo/actions/workflows/ci.yml/badge.svg)](https://github.com/sidhanth-povil/astrosuite-seo/actions/workflows/ci.yml)
@@ -28,12 +28,12 @@ Works with Astro 5, 6 and 7 on Node.js 22.12 or later.
 
 **Checks**
 
-- **[Preview protection](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/preview-protection.md)**: preview deploys block crawlers and get `noindex`. Automatic on Vercel, Netlify and Render; Cloudflare needs [one setting](#on-cloudflare).
 - **[Migration guard](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/migration.md)**: every URL of your old site must still have a page or a redirect. Suggests the closest page when one is missing.
 - **[SEO audit](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/checks.md#seo-audit)**: 27 rules for titles, descriptions, headings, canonicals, alt text, hreflang, duplicates and more.
 - **[Broken links](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/checks.md#broken-link-check)**: internal links, `#anchors` and images.
 - **[Structured data](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/checks.md#structured-data-checks)**: JSON-LD checked against what Google needs for rich results.
 - **[CI report](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/ci.md)**: annotations on GitHub pull requests, a JSON report, and a baseline so only new problems fail the build.
+- **[Preview protection](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/preview-protection.md)**: blocks crawlers and adds `noindex` on preview builds. Most hosts already send `noindex` on their standard preview URLs; this also marks custom preview domains and Netlify branch deploys, where they don't. Cloudflare needs [one setting](#on-cloudflare).
 
 **Files and components**
 
@@ -113,8 +113,8 @@ seo({ sitemap: false, robots: false, llms: false })
 
 | | AstroSuite SEO | [astro-seo-audit](https://www.npmjs.com/package/astro-seo-audit) | [astro-seo-enforcer](https://www.npmjs.com/package/astro-seo-enforcer) | [astro-aeo](https://www.npmjs.com/package/astro-aeo) | [astro-seo](https://www.npmjs.com/package/astro-seo) |
 |---|:---:|:---:|:---:|:---:|:---:|
-| Hides preview deploys from search | ✅ | | | | |
 | Checks old URLs after a migration | ✅ | | | | |
+| Adds `noindex` to preview builds | ✅ | | | | |
 | Audits built pages, can fail CI | ✅ | ✅ | ✅ | ✅ | |
 | Baseline: fail only on new problems | ✅ | ✅ | | | |
 | Writes robots.txt, sitemap, llms.txt | ✅ | | | ✅ | |
@@ -127,8 +127,8 @@ Based on each package's own documentation in December 2026. Something wrong or o
 ## Documentation
 
 - [Checks: SEO audit, structured data and links](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/checks.md)
-- [Preview protection](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/preview-protection.md)
 - [Migration guard](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/migration.md)
+- [Preview protection](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/preview-protection.md)
 - [CI: strict mode, baseline and reports](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/ci.md)
 - [robots.txt, sitemap and llms.txt](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/generated-files.md)
 - [Components: `<SEO />` and `<JsonLd />`](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/components.md)
