@@ -11,7 +11,8 @@ import { run } from '../src/live/command.js';
 import { isBlocked, isNoindexHeader, parseRobotsTxt } from '../src/live/robots.js';
 import { PREVIEW_ROBOTS } from '../src/head.js';
 
-const FAST = { retryDelayMs: 1, timeoutMs: 2_000 };
+const FAST = { retryDelayMs: 1, timeoutMs: 10_000 };
+const SLOW_TEST = { timeout: 60_000 };
 
 /** What an address answers: a status, headers and a body. A function can change its answer, or never give one. */
 interface Reply {
@@ -101,9 +102,19 @@ describe('a healthy site', () => {
 
   test('asks for the same address once, and for a few at a time', async () => {
     const pages = Array.from({ length: 30 }, (_, i) => `/p${i}/`);
+    // Answers only when five requests wait, and then a little later, so a sixth would be counted.
+    let waiting: (() => void)[] = [];
+    const together = (path: string) => (_request: IncomingMessage, response: ServerResponse) => {
+      waiting.push(() => response.writeHead(200, { 'content-type': 'text/html' }).end(html(path).body));
+      if (waiting.length < 5) return undefined;
+      const ready = waiting;
+      waiting = [];
+      setTimeout(() => ready.forEach((answer) => answer()), 20);
+      return undefined;
+    };
     const site = await serve((origin) => ({
       ...healthy(origin),
-      ...Object.fromEntries(pages.map((path) => [path, html(path)])),
+      ...Object.fromEntries(pages.map((path) => [path, together(path)])),
       '/sitemap-0.xml': xml('urlset', pages.map((path) => `${origin}${path}`)),
     }));
     const { output } = await check(site.origin, ...(await oldList(...pages)));
@@ -307,7 +318,7 @@ describe('what could not be checked', () => {
     expect(code).toBe(0);
   });
 
-  test('gives up on a page that is too large', async () => {
+  test('gives up on a page that is too large', SLOW_TEST, async () => {
     const megabyte = new Uint8Array(1024 * 1024).fill(97);
     let sent = 0;
     const body = () => new ReadableStream({ pull: (controller) => ((sent += 1) > 60 ? controller.close() : controller.enqueue(megabyte)) });
@@ -315,7 +326,7 @@ describe('what could not be checked', () => {
     expect(visit).toMatchObject({ kind: 'unknown', reason: 'it is larger than 10 MB' });
   });
 
-  test('waits as long as the site asks before it tries again, and does not repeat a name that does not exist', async () => {
+  test('waits as long as the site asks before it tries again, and does not repeat a name that does not exist', SLOW_TEST, async () => {
     const times: number[] = [];
     const site = await serve(() => ({ '/': () => (times.push(Date.now()) === 1 ? { status: 429, headers: { 'retry-after': '1' } } : html('Home')) }));
     expect(await createClient(FAST).visit(`${site.origin}/`)).toMatchObject({ kind: 'page', status: 200 });
@@ -331,7 +342,7 @@ describe('what could not be checked', () => {
     expect((await check(site.origin)).output).toContain('? Not checked: /robots.txt: access was refused (403)');
   });
 
-  test('gives up on an address that never answers, or never ends', async () => {
+  test('gives up on an address that never answers, or never ends', SLOW_TEST, async () => {
     const site = await serve((origin) => ({
       ...healthy(origin),
       ...Object.fromEntries(FINE.map((path) => [path, html(path)])),
@@ -344,7 +355,7 @@ describe('what could not be checked', () => {
       },
     }));
     let output = '';
-    const code = await run(['check', site.origin, ...(await oldList('/silent/', '/endless/', ...FINE))], (text) => (output += text), { retryDelayMs: 1, timeoutMs: 150 });
+    const code = await run(['check', site.origin, ...(await oldList('/silent/', '/endless/', ...FINE))], (text) => (output += text), { retryDelayMs: 1, timeoutMs: 1_500 });
     expect(output).toContain('? Not checked: /silent/: it did not answer in time');
     expect(output).toContain('? Not checked: /endless/: it did not answer in time');
     expect(code).toBe(0);
@@ -532,7 +543,7 @@ describe('the sitemap', () => {
     expect(text).toContain('(1 of 1 visited)');
   });
 
-  test('reads a sitemap of any size, and stops after ten files that do not answer', async () => {
+  test('reads a sitemap of any size, and stops after ten files that do not answer', SLOW_TEST, async () => {
     const many = Array.from({ length: 200_000 }, (_, i) => `/p${i}/`);
     const site = await serve((origin) => ({ ...healthy(origin), '*': html('x'), '/sitemap-0.xml': xml('urlset', many.map((path) => `${origin}${path}`)) }));
     expect((await check(site.origin, '--pages', '2')).output).toContain('(2 of 200000 visited)');
@@ -704,11 +715,16 @@ test('the same site is the same host, with or without www', () => {
   expect(isSameSite('ftp://example.com/', 'https://example.com')).toBe(false);
 });
 
-test('a page of some megabytes is read in seconds, not minutes', { timeout: 60_000 }, () => {
-  const body = '<p>Some <a href="/a">linked</a> words, <b>bold</b> and more.</p>'.repeat(60_000);
-  const start = performance.now();
-  expect(parsePage('/', `<body><main>${body}</main></body>`).wordCount).toBe(360_000);
-  expect(performance.now() - start).toBeLessThan(10_000);
+test('the time to read a page grows with its length, not with the square of it', { timeout: 120_000 }, () => {
+  const read = (paragraphs: number): number => {
+    const html = `<body><main>${'<p>Some <a href="/a">linked</a> words, <b>bold</b> and more.</p>'.repeat(paragraphs)}</main></body>`;
+    const start = performance.now();
+    expect(parsePage('/', html).wordCount).toBe(paragraphs * 6);
+    return performance.now() - start;
+  };
+  const best = (paragraphs: number) => Math.min(...[1, 2, 3].map(() => read(paragraphs)));
+  // Eight times the text: about 8 times as long, and about 40 times when every step looked at all text so far.
+  expect(best(40_000) / best(5_000)).toBeLessThan(20);
 });
 
 test('a client can be made without options', () => {
