@@ -33,6 +33,7 @@ Works with Astro 5, 6 and 7 on Node.js 22.12 or later.
 - **[Broken links](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/checks.md#broken-link-check)**: internal links, `#anchors` and images.
 - **[Structured data](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/checks.md#structured-data-checks)**: JSON-LD checked against what Google needs for rich results.
 - **[CI report](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/ci.md)**: annotations on GitHub pull requests, a JSON report, and a baseline so only new problems fail the build.
+- **[Live site check](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/live-check.md)**: after a deploy, visits the real site: old URLs, sitemap pages, `noindex`, robots.txt, and http and www redirects.
 - **[Preview protection](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/preview-protection.md)**: blocks crawlers and adds `noindex` on preview builds. Most hosts already send `noindex` on their standard preview URLs; this also marks custom preview domains and Netlify branch deploys, where they don't. Cloudflare needs [one setting](#on-cloudflare).
 
 **Files and components**
@@ -95,6 +96,12 @@ Save the old site's sitemap in your project and point to it:
 seo({ migration: { urls: 'old-sitemap.xml' } })
 ```
 
+After the launch, check that the old URLs work on the real site too:
+
+```sh
+npx astrosuite-seo check https://example.com --old-urls old-sitemap.xml
+```
+
 ## Already have SEO set up?
 
 Nothing of yours is replaced:
@@ -120,7 +127,7 @@ seo({ sitemap: false, robots: false, llms: false })
 | Writes robots.txt, sitemap, llms.txt | ✅ | | | ✅ | |
 | Meta tag component | ✅ | | | ✅ | ✅ |
 | HTML report and score | ✅ | ✅ | ✅ | ✅ | |
-| Checks the live site after a deploy | | | ✅ | ✅ | |
+| Checks the live site after a deploy | ✅ | | ✅ | ✅ | |
 
 Based on each package's own documentation in December 2026. Something wrong or out of date? [Open an issue](https://github.com/sidhanth-povil/astrosuite-seo/issues).
 
@@ -128,6 +135,7 @@ Based on each package's own documentation in December 2026. Something wrong or o
 
 - [Checks: SEO audit, structured data and links](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/checks.md)
 - [Migration guard](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/migration.md)
+- [Live site check](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/live-check.md)
 - [Preview protection](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/preview-protection.md)
 - [CI: strict mode, baseline and reports](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/ci.md)
 - [robots.txt, sitemap and llms.txt](https://github.com/sidhanth-povil/astrosuite-seo/blob/main/docs/generated-files.md)
