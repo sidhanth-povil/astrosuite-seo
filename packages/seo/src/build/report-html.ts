@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { sectionOf, type CheckedProblem } from './problems.js';
 import { REPORT_CSS, REPORT_JS } from './report-assets.js';
-import { OTHER_POINTS, SERIOUS_POINTS, type OldUrls, type SiteResult } from './score.js';
+import { AUDIT_OFF, LINKS_OFF, OTHER_POINTS, SERIOUS_POINTS, type OldUrls, type SiteResult } from './score.js';
 
 export interface HtmlReportInput {
   /** Shown as the site's name, e.g. `example.com`. */
@@ -64,15 +64,18 @@ function byPage(problems: readonly CheckedProblem[]): Array<[string, CheckedProb
 }
 
 /** The bar under the score: how many of the checked pages have an error, only warnings or known problems, or nothing. */
-function scoreBar(pages: number, groups: ReadonlyArray<[string, readonly CheckedProblem[]]>): string {
-  if (!pages) return '';
-  const withErrors = groups.filter(([, list]) => list.some((p) => levelOf(p) === 'error')).length;
-  // A noindex page can have a broken link without being one of the pages the score counts.
-  const total = Math.max(pages, groups.length);
+function scoreBar(pages: readonly string[], groups: ReadonlyArray<[string, readonly CheckedProblem[]]>): string {
+  const total = pages.length;
+  if (!total) return '';
+  // Links are checked on pages without a score too (noindex ones), and old URLs never count: neither belongs in the bar.
+  const scored = new Set(pages);
+  const broken = groups.filter(([page, list]) => scored.has(page) && list.some((p) => sectionOf(p) !== 'migration-uncovered'));
+  const withErrors = broken.filter(([, list]) => list.some((p) => levelOf(p) === 'error')).length;
   const share = (n: number) => `${((n / total) * 100).toFixed(2)}%`;
-  const others = groups.length - withErrors;
-  const label = `${plural(withErrors, 'page')} with errors, ${others} with only warnings or known problems, ${total - groups.length} without problems`;
-  return `<div class="score-bar-wrap" role="img" aria-label="${label}" title="${label}" style="--err:${share(withErrors)};--warn:${share(others)};--ok:${share(total - groups.length)};--mark:${share(groups.length)}">
+  const others = broken.length - withErrors;
+  const clean = total - broken.length;
+  const label = `${plural(withErrors, 'page')} with errors, ${others} with only warnings or known problems, ${clean} without problems`;
+  return `<div class="score-bar-wrap" role="img" aria-label="${label}" title="${label}" style="--err:${share(withErrors)};--warn:${share(others)};--ok:${share(clean)};--mark:${share(broken.length)}">
 <div class="score-bar"><div class="score-seg score-seg--err"></div><div class="score-seg score-seg--warn"></div><div class="score-seg score-seg--ok"></div></div>
 <div class="score-baseline" aria-hidden="true"></div>
 </div>`;
@@ -84,7 +87,7 @@ const tile = (label: string, value: number, kind = ''): string =>
 function overview({ score, pages }: SiteResult, groups: ReadonlyArray<[string, readonly CheckedProblem[]]>): string {
   const all = groups.flatMap(([, list]) => list);
   const count = (level: Level) => all.filter((p) => levelOf(p) === level).length;
-  const note = score === null ? 'No page was audited, so there is no score.' : `An average over ${plural(pages, 'page')}. This is not a Google score.`;
+  const note = score === null ? 'No page was audited, so there is no score.' : `An average over ${plural(pages.length, 'page')}. This is not a Google score.`;
   return `<section id="overview" aria-label="Score overview">
 <div class="score-card">
 <div class="score-top">
@@ -94,7 +97,7 @@ function overview({ score, pages }: SiteResult, groups: ReadonlyArray<[string, r
 ${scoreBar(pages, groups)}
 </div>
 <div class="totals-grid">
-${tile('Pages checked', pages)}
+${tile('Pages scored', pages.length)}
 ${tile('Errors', count('error'), 'err')}
 ${tile('Warnings', count('warning'), 'warn')}
 ${tile('Known problems (baseline)', count('known'), 'known')}
@@ -105,8 +108,10 @@ ${tile('Known problems (baseline)', count('known'), 'known')}
 const pill = (filter: string, label: string, kind = ''): string =>
   `<button type="button" class="pill${kind && ` pill--${kind}`}" data-filter="${filter}" aria-pressed="${filter === 'all'}">${label}</button>`;
 
-function findings(groups: ReadonlyArray<[string, CheckedProblem[]]>): string {
+function findings(groups: ReadonlyArray<[string, CheckedProblem[]]>, off: readonly string[]): string {
   const total = groups.reduce((sum, [, list]) => sum + list.length, 0);
+  const isUnchecked = off.includes(AUDIT_OFF) && off.includes(LINKS_OFF);
+  const none = isUnchecked ? 'The SEO audit and the link check are off, so no page was checked.' : 'No problems found on the pages.';
   const table = `<table class="findings-table">
 <thead><tr><th>Page / Level</th><th>Message</th><th>Rule</th></tr></thead>
 ${groups.map(pageGroup).join('\n')}
@@ -122,7 +127,7 @@ ${pill('known', 'Known', 'known')}
 <span class="filter-count" id="visible-count" role="status">${plural(total, 'problem')}</span>
 </div>
 <div class="findings-wrap">
-${total ? table : '<p class="scoring-copy">No problems found on the checked pages.</p>'}
+${total ? table : `<p class="scoring-copy">${none}</p>`}
 </div>
 </section>`;
 }
@@ -160,7 +165,7 @@ const legend = (level: Level, text: string): string => `<li class="legend-item">
 
 const SCORING = `<section id="scoring" class="section" aria-label="How the score works">
 <h2 class="section-heading">How the score works</h2>
-<p class="scoring-copy">Each page starts at 100 and loses points for each kind of problem on it: ${SERIOUS_POINTS} for a missing title or description, a broken link or image, or invalid structured data, and ${OTHER_POINTS} for anything else. The score is the average of all pages, rounded down. Known problems count, old URLs do not.</p>
+<p class="scoring-copy">Each page starts at 100 and loses points for each kind of problem on it: ${SERIOUS_POINTS} for a missing title or description, a broken link or image, or invalid structured data, and ${OTHER_POINTS} for anything else. The score is the average of those pages, rounded down. Known problems count. Old URLs do not, and neither do pages that search engines leave out (noindex, 404 and 500) or that <code>audit.ignore</code> lists.</p>
 <div class="legend-rule" aria-hidden="true"></div>
 <ul class="legend-list">
 ${legend('error', 'Error: fix before launch')}
@@ -204,7 +209,7 @@ ${result.oldUrls ? '<a href="#coverage">Old URLs</a>' : ''}
 </section>
 <div class="report-col">
 ${overview(result, groups)}
-${findings(groups)}
+${findings(groups, result.off)}
 </div>
 ${result.oldUrls ? coverage(result.oldUrls, problems.filter(isOldUrl), site) : ''}
 <div class="report-col">

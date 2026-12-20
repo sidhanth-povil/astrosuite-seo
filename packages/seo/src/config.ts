@@ -1,3 +1,4 @@
+import { normalize } from 'node:path';
 import { z } from 'astro/zod';
 import { RULES, type Rule, type RuleSetting } from './build/audit.js';
 import { isIndexable, undecidedBranch, type ContentSignal, type Env } from './robots.js';
@@ -87,6 +88,9 @@ export const optionsSchema = z.object({
       json: z.union([off, z.string().min(1)]).default(false),
       html: z.union([off, z.string().min(1)]).default(false),
       github: z.boolean().optional(),
+    }).superRefine((report, ctx) => {
+      const isSameFile = report.json !== false && report.html !== false && normalize(report.json) === normalize(report.html);
+      if (isSameFile) ctx.addIssue({ code: 'custom', path: ['html'], message: 'Must not be the same file as json' });
     }),
   ),
 });

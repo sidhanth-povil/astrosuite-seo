@@ -28,7 +28,7 @@ const problem = (extra: Partial<CheckedProblem> = {}): CheckedProblem => ({
 });
 
 const noop = () => {};
-const result = { score: 95, pages: 1, off: [] };
+const result = { score: 95, pages: ['/'], off: [] };
 const site = { siteName: 'x.test', publicDirs: [], result };
 
 test('escapes annotation data and properties exactly as GitHub requires', () => {
@@ -88,10 +88,10 @@ test('the step summary has the totals and a table of new problems with escaped c
 });
 
 test('the step summary starts with the score and the old URLs, and leaves out what was not checked', () => {
-  const md = stepSummary([], { score: 88, pages: 24, off: [], oldUrls: { total: 58, covered: 55 } });
+  const md = stepSummary([], { score: 88, pages: Array.from({ length: 24 }, (_, n) => `/${n}/`), off: [], oldUrls: { total: 58, covered: 55 } });
   expect(md).toContain('**SEO score: 88/100** (average of 24 pages, not a Google score)');
   expect(md).toContain('55 of 58 old URLs covered.');
-  const none = stepSummary([], { score: null, pages: 0, off: ['SEO audit'] });
+  const none = stepSummary([], { score: null, pages: [], off: ['SEO audit'] });
   expect(none).not.toContain('SEO score');
   expect(none).not.toContain('old URLs covered');
 });

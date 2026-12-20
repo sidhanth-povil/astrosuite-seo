@@ -34,22 +34,23 @@ The baseline file is only written with `SEO_BASELINE=update`. If it is missing y
 
 ## Score
 
-Every build ends with a score from 0 to 100 in the log. The job summary, the JSON report and the HTML report show the same number:
+A build ends with a score from 0 to 100 in the log. The job summary, the JSON report and the HTML report show the same number:
 
 ```
 SEO score: 88/100 (average of 24 pages, not a Google score).
 ```
 
-Each indexable page starts at 100 and loses points once for each kind of problem on it, however often it occurs there:
+Each page starts at 100 and loses points once for each kind of problem on it, however often it occurs there:
 
 - **20 points**: `title-missing`, `description-missing`, `structured-data-invalid`, `broken-link`, `broken-image`.
 - **5 points**: every other rule.
 
-The score is the average of all pages, rounded down, so 100 means no problem was found. It never fails a build. Good to know:
+The score is the average of those pages, rounded down, so 100 means no problem was found on any of them. It never fails a build. Good to know:
 
 - Making the checks strict, or changing a rule's level, does not change the score. Turning a rule off does; the HTML report lists what is off.
 - Problems known from the baseline count, because they are still on the site.
-- Pages that are `noindex` or in `audit.ignore` are left out. With the audit off there is no score.
+- Pages that are `noindex` or in `audit.ignore`, and the 404 and 500 pages, are left out. A broken link on one of them is still reported, and can still fail the build.
+- There is no score with `audit: false` or `report: false`.
 - Old URLs are not part of it. With the [migration guard](migration.md) on, they are counted on their own, like `55 of 58 old URLs covered`.
 
 ## HTML report
@@ -58,9 +59,9 @@ The score is the average of all pages, rounded down, so 100 means no problem was
 seo({ report: { html: 'seo-report.html' } })
 ```
 
-Writes one file to open in a browser: the score, the problems grouped by page with a filter for errors, warnings and known ones, the old URLs without a page, and the checks that are turned off. It loads nothing from the internet, so you can send it to someone as it is. It is written on every build, also when the build fails.
+Writes one file to open in a browser: the score, the problems grouped by page with a filter for errors, warnings and known ones, the old URLs without a page, and the checks that are turned off. It loads nothing from the internet, so you can send it to someone as it is. It is also written when the checks fail the build.
 
-The path is relative to the project root and must stay inside it, also through symlinks. A path in the build output or in `public/` stops the build, because the report would be deployed with your site. Add the file to `.gitignore`.
+The path is relative to the project root and must stay inside it, also through symlinks. A path in the build output, `public/` or `src/pages/` stops the build, because the report would end up on your site. Add the file to `.gitignore`.
 
 To get it from a GitHub Actions run, upload it after the build:
 

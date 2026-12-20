@@ -37,7 +37,7 @@ export interface JsonReport {
 
 export interface ReportContext {
   root: string;
-  /** Folders that are deployed with the site (the build output and `public/`): the HTML report may not go there. */
+  /** Folders that are deployed with the site or built into it: the HTML report may not go there. */
   publicDirs: readonly string[];
   /** Shown in the HTML report, e.g. `example.com`. */
   siteName: string;
@@ -95,7 +95,7 @@ export function stepSummary(problems: readonly CheckedProblem[], { score, pages,
   const head = [
     '## AstroSuite SEO',
     '',
-    ...(score === null ? [] : [`**SEO score: ${score}/100** (average of ${pages} ${pages === 1 ? 'page' : 'pages'}, not a Google score)`, '']),
+    ...(score === null ? [] : [`**SEO score: ${score}/100** (average of ${pages.length} ${pages.length === 1 ? 'page' : 'pages'}, not a Google score)`, '']),
     ...(oldUrls ? [`${oldUrls.covered} of ${oldUrls.total} old URLs covered.`, ''] : []),
     '| Errors | Warnings | Broken links | Uncovered old URLs | Known (baseline) |',
     '|---|---|---|---|---|',
@@ -113,7 +113,7 @@ export function jsonReport(problems: readonly CheckedProblem[], { score, pages, 
   return {
     version: REPORT_VERSION,
     score,
-    pages,
+    pages: pages.length,
     ...(oldUrls ? { oldUrls } : {}),
     totals: totals(problems),
     problems: problems.map((p) => ({

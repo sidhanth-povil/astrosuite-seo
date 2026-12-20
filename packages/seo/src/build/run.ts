@@ -137,7 +137,7 @@ async function migrationGuard(
     logger.warn(`Migration guard found no old URLs in ${where}, so nothing was checked.`);
     return { problems: [], failure: fails ? `Migration guard: no old URLs found in ${where}` : undefined };
   }
-  if (!missing.length && !dead.length) logger.info(`Migration guard: all ${plural(total, 'old URL')} are covered.`);
+  if (!missing.length && !dead.length) logger.info(`Migration guard: all ${plural(paths.total, 'old URL')} are covered.`);
   const prefix = base.replace(/\/$/, '');
   const found = suggestPages([...missing, ...dead.map((d) => d.path)], pages);
   const suggestions = new Map([...found].map(([from, to]) => [from, `${prefix}${project.trailingSlash === 'never' ? withoutSlash(to) : to}`]));
@@ -267,10 +267,10 @@ export async function runBuildChecks(
   if (config.report !== false) {
     const print = (text: string) => void process.stdout.write(text);
     const pages = scoredPages(site.pages, config);
-    const result: SiteResult = { score: siteScore(pages, problems), pages: pages.length, off: checksOff(config), oldUrls: collected.oldUrls };
-    if (result.score !== null) logger.info(`SEO score: ${result.score}/100 (average of ${plural(result.pages, 'page')}, not a Google score).`);
+    const result: SiteResult = { score: siteScore(pages, problems), pages, off: checksOff(config), oldUrls: collected.oldUrls };
+    if (result.score !== null) logger.info(`SEO score: ${result.score}/100 (average of ${plural(pages.length, 'page')}, not a Google score).`);
     const siteName = config.url ? new URL(config.url).host : config.site.name;
-    const publicDirs = [fileURLToPath(dir), ...(project ? [project.publicDir] : [])];
+    const publicDirs = [fileURLToPath(dir), ...(project ? [project.publicDir, ...(project.deployedDirs ?? [])] : [])];
     await writeReport(problems, config.report, { root: project?.root ?? '', publicDirs, siteName, result, env: process.env, print });
     if (config.report.html !== false) logger.info(`SEO report written to ${config.report.html}.`);
   }

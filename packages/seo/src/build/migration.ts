@@ -31,6 +31,8 @@ export interface MigrationProject {
   trailingSlash?: 'always' | 'never' | 'ignore' | undefined;
   /** The name of the Astro adapter. */
   adapter?: string | undefined;
+  /** Other folders whose files end up on the site: Astro `outDir`, and `src/pages`, where a file becomes a page. */
+  deployedDirs?: readonly string[] | undefined;
 }
 
 /** What the landing check needs to know about the built site, besides its files. */

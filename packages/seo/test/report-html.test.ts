@@ -2,8 +2,10 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import type { AstroIntegrationLogger } from 'astro';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { runInNewContext } from 'node:vm';
+import type { AstroIntegration, AstroIntegrationLogger } from 'astro';
+import { build as astroBuild } from 'astro';
 import { parse } from 'node-html-parser';
 import { afterEach, describe, expect, test } from 'vitest';
 import type { CheckedProblem } from '../src/build/problems';
@@ -11,6 +13,7 @@ import { htmlReport } from '../src/build/report-html';
 import { runBuildChecks } from '../src/build/run';
 import { siteScore } from '../src/build/score';
 import { resolveConfig, type SeoOptions } from '../src/config';
+import seo from '../src/index';
 
 const problem = (extra: Partial<CheckedProblem> = {}): CheckedProblem => ({
   rule: 'title-long',
@@ -57,8 +60,30 @@ describe('the score', () => {
   });
 });
 
-const base = { siteName: 'x.test', date: new Date('2026-12-20T12:00:00Z'), result: { score: 88, pages: 4, off: [] as string[] } };
+const base = { siteName: 'x.test', date: new Date('2026-12-20T12:00:00Z'), result: { score: 88, pages: ['/a/', '/b/', '/c/', '/d/'], off: [] as string[] } };
 const text = (html: string, selector: string) => parse(html).querySelectorAll(selector).map((e) => e.textContent.replace(/\s+/g, ' ').trim());
+
+/** Runs the report's own script on its markup, with the few DOM methods the parser lacks. */
+function runScript(html: string) {
+  const dom = parse(html);
+  const handlers = new Map<unknown, () => void>();
+  for (const element of dom.querySelectorAll('*')) {
+    const { classList } = element;
+    Object.assign(classList, { toggle: (name: string, on: boolean) => (on ? classList.add(name) : classList.remove(name)) });
+    Object.assign(element, { addEventListener: (type: string, run: () => void) => type === 'click' && handlers.set(element, run) });
+  }
+  const document = { querySelectorAll: (s: string) => dom.querySelectorAll(s), getElementById: (id: string) => dom.querySelector(`#${id}`) };
+  runInNewContext(/<script>([\s\S]*)<\/script>/.exec(html)?.[1] ?? '', { document });
+  const isHidden = (e: { classList: { contains(name: string): boolean } }) => e.classList.contains('is-hidden');
+  return {
+    click: (selector: string) => handlers.get(dom.querySelector(selector))?.(),
+    /** The count shown, then each visible page with `+` for a visible problem and `-` for a hidden one. */
+    state: () => [
+      dom.querySelector('#visible-count')?.textContent,
+      ...dom.querySelectorAll('tbody').filter((g) => !isHidden(g)).map((g) => `${g.querySelector('.group-toggle')?.textContent} ${g.querySelectorAll('.finding-row').map((row) => (isHidden(row) ? '-' : '+')).join('')}`),
+    ],
+  };
+}
 
 describe('the HTML report', () => {
   test('groups problems by page, the page with the most errors first and errors before warnings', () => {
@@ -72,6 +97,29 @@ describe('the HTML report', () => {
     expect(text(html, '.score-value')).toEqual(['88']);
     expect(html).toContain('--err:25.00%;--warn:25.00%;--ok:50.00%;--mark:50.00%');
     expect(html).toContain('Built on 20 December 2026.');
+  });
+
+  test('the bar only counts scored pages: not a noindex page with a broken link, nor the old URL warning on the homepage', () => {
+    const problems = [problem({ page: '/a/' }), problem({ page: '/noindex/', rule: 'broken-link', level: 'error' }), problem({ page: '/b/', rule: 'migration-homepage' })];
+    const html = htmlReport({ ...base, problems });
+    expect(html).toContain('aria-label="0 pages with errors, 1 with only warnings or known problems, 3 without problems"');
+    expect(html).toContain('--err:0.00%;--warn:25.00%;--ok:75.00%;--mark:25.00%');
+    expect(text(html, '.finding-row')).toHaveLength(3);
+  });
+
+  test('its script filters by level, and opens and closes a page', () => {
+    const html = htmlReport({ ...base, problems: [problem({ page: '/a/', level: 'error' }), problem({ page: '/a/' }), problem({ page: '/b/' }), problem({ page: '/c/', known: true })] });
+    const { click, state } = runScript(html);
+    expect(state()).toEqual(['4 problems', '/a/ ++', '/b/ +', '/c/ +']);
+    click('[data-filter=error]');
+    expect(state()).toEqual(['1 problem', '/a/ +-']);
+    click('[data-filter=known]');
+    expect(state()).toEqual(['1 problem', '/c/ +']);
+    click('[data-filter=all]');
+    click('.group-row');
+    expect(state()).toEqual(['4 problems', '/a/ --', '/b/ +', '/c/ +']);
+    click('.group-row');
+    expect(state()).toEqual(['4 problems', '/a/ ++', '/b/ +', '/c/ +']);
   });
 
   test('site content stays text: no element, attribute or script comes out of a path, message, suggestion or name', () => {
@@ -105,9 +153,10 @@ describe('the HTML report', () => {
   });
 
   test('says so when there is no score, no problem, or a check is off', () => {
-    const html = htmlReport({ ...base, result: { score: null, pages: 0, off: ['SEO audit'] }, problems: [] });
+    const html = htmlReport({ ...base, result: { score: null, pages: [], off: ['SEO audit'] }, problems: [] });
     expect(html).toContain('No page was audited, so there is no score.');
-    expect(html).toContain('No problems found on the checked pages.');
+    expect(html).toContain('No problems found on the pages.');
+    expect(htmlReport({ ...base, result: { score: null, pages: [], off: ['SEO audit', 'link check'] }, problems: [] })).toContain('so no page was checked.');
     expect(text(html, '.off-rule')).toEqual(['SEO audit']);
     expect(htmlReport({ ...base, problems: [] })).not.toContain('Checks turned off</h2>');
   });
@@ -146,7 +195,7 @@ describe('a build', () => {
   });
 
   test('gives the same score in the log, JSON and HTML, in strict mode too, and writes both before failing', async () => {
-    const files = { '.': PAGE('<a href="/missing/">x</a>'), hidden: PAGE('', '<meta name="robots" content="noindex">') };
+    const files = { '.': PAGE('<a href="/missing/">x</a>'), hidden: PAGE('', '<meta name="robots" content="noindex">'), 404: PAGE('') };
     const report = { json: 'r/seo.json', html: 'r/seo.html' };
     const loose = await build({ report }, files);
     const before = JSON.parse(await loose.read('r/seo.json'));
@@ -163,10 +212,10 @@ describe('a build', () => {
 
   test('gives no score when the audit is off or ignores every page, and lists what is off', async () => {
     const report = { json: 'seo.json', html: 'seo.html' };
-    const off = await build({ report, audit: false, linkCheck: { images: false } }, { '.': PAGE('') });
+    const off = await build({ report, audit: false, linkCheck: { images: false, anchors: false } }, { '.': PAGE('') });
     expect(JSON.parse(await off.read('seo.json'))).toMatchObject({ score: null, pages: 0 });
     expect(off.log.join()).not.toContain('SEO score');
-    expect(text(await off.read('seo.html'), '.off-rule')).toEqual(['SEO audit', 'broken-image']);
+    expect(text(await off.read('seo.html'), '.off-rule')).toEqual(['SEO audit', 'broken-anchor', 'broken-image']);
     const ignored = await build({ report, audit: { ignore: ['/'] } }, {});
     expect(JSON.parse(await ignored.read('seo.json')).score).toBeNull();
     const rules = await build({ report, audit: { minWords: false, rules: { 'h1-missing': 'off', 'title-long': 'warn' } }, linkCheck: false }, {});
@@ -181,6 +230,8 @@ describe('a build', () => {
     const json = JSON.parse(await read('seo.json'));
     expect(json.problems.map((p: { rule: string }) => p.rule)).toEqual(expect.arrayContaining(['migration-uncovered', 'migration-target']));
     expect(json.oldUrls).toEqual({ total: 3, covered: 1 });
+    const all = await build({ migration: { urls: urls.slice(0, 2) } }, {});
+    expect(all.log).toContain('Migration guard: all 1 old URL are covered.');
   });
 
   test('refuses an HTML report that would be deployed or lies outside the project', async () => {
@@ -193,5 +244,30 @@ describe('a build', () => {
     expect((await build({ report: { html: 'dist-report/seo.html' } }, {})).error).toBeUndefined();
     expect(await readdir(join(root as string, 'dist'))).toEqual(['index.html']);
     expect(() => resolveConfig({ site: { name: 'S' }, report: { html: '' } }, {}, {})).toThrow(/report/);
+    expect(() => resolveConfig({ site: { name: 'S' }, report: { json: 'r/seo.txt', html: './r/seo.txt' } }, {}, {})).toThrow(/Must not be the same file as json/);
   });
+
+  test('in a real Astro build with a server, refuses the whole output folder and src/pages', async () => {
+    // Astro resolves its own packages from the project, so this project lives inside this package.
+    root = await mkdtemp(fileURLToPath(new URL('./fixtures/tmp-', import.meta.url)));
+    const project = root;
+    await mkdir(join(project, 'src/pages'), { recursive: true });
+    await writeFile(join(project, 'package.json'), '{"type":"module"}');
+    await writeFile(join(project, 'server.mjs'), 'export const createExports = () => ({});');
+    await writeFile(join(project, 'src/pages/index.astro'), `---\nexport const prerender = true;\n---\n${PAGE('')}`);
+    const adapter: AstroIntegration = {
+      name: 'test-adapter',
+      hooks: {
+        'astro:config:done': ({ setAdapter }) =>
+          setAdapter({ name: 'test-adapter', serverEntrypoint: join(project, 'server.mjs'), supportedAstroFeatures: { staticOutput: 'stable', serverOutput: 'stable', hybridOutput: 'stable' } }),
+      },
+    };
+    const run = (html: string) =>
+      astroBuild({ root: project, site: 'https://x.test', logLevel: 'silent', output: 'server', adapter, integrations: [seo({ indexable: true, report: { github: false, html } })] });
+    await expect(run('dist/seo.html')).rejects.toThrow(/is in a folder that is deployed with the site/);
+    await expect(run('src/pages/seo.html')).rejects.toThrow(/is in a folder that is deployed with the site/);
+    expect(await readdir(join(project, 'src/pages'))).toEqual(['index.astro']);
+    await run('seo.html');
+    expect(await readdir(project)).toContain('seo.html');
+  }, 60_000);
 });
