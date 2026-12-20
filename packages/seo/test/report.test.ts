@@ -87,6 +87,15 @@ test('the step summary has the totals and a table of new problems with escaped c
   expect(md.split('\n').filter((l) => l.startsWith('| warning'))).toHaveLength(1);
 });
 
+test('the step summary starts with the score and the old URLs, and leaves out what was not checked', () => {
+  const md = stepSummary([], { score: 88, pages: 24, off: [], oldUrls: { total: 58, covered: 55 } });
+  expect(md).toContain('**SEO score: 88/100** (average of 24 pages, not a Google score)');
+  expect(md).toContain('55 of 58 old URLs covered.');
+  const none = stepSummary([], { score: null, pages: 0, off: ['SEO audit'] });
+  expect(none).not.toContain('SEO score');
+  expect(none).not.toContain('old URLs covered');
+});
+
 test('the step summary table stops at 50 rows and says so; no table without new problems', () => {
   const md = stepSummary(Array.from({ length: 52 }, (_, n) => problem({ page: `/${n}/` })), result);
   expect(md.split('\n').filter((l) => l.startsWith('| warning'))).toHaveLength(50);
