@@ -1,5 +1,15 @@
 # astrosuite-seo
 
+## 0.6.4
+
+### Patch Changes
+
+- 8848de6: `npx astrosuite-seo check --old-urls` warns about every old URL with a WordPress query that picks the page, such as `/?p=12`, that leads to the homepage. A static host ignores the query and shows the homepage, so the old page is lost, but the check said nothing until there were more than three of them. Other old URLs may still lead to the homepage up to three times without a warning, and the exit code does not change.
+- 2d43908: Two improvements for old WordPress addresses with a query:
+  
+  - `npx astrosuite-seo check --old-urls` warns when an address such as `/blog/?p=12` shows the same page as `/blog/`, because the old page is then lost. It visits each such address once more without its query to find out, and lists that address as not checked if it can't be visited.
+  - The build now says `all 3 old URL paths are covered` instead of `all 3 old URLs are covered`, because it only checks paths.
+
 ## 0.6.3
 
 ### Patch Changes
