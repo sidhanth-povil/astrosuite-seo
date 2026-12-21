@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { AstroIntegrationLogger } from 'astro';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { checkMigration as check, loadOldPaths } from '../src/build/migration';
+import { checkMigration as check, loadOldPaths, loadOldUrls } from '../src/build/migration';
 import { runBuildChecks } from '../src/build/run';
 import { resolveConfig, type SeoOptions } from '../src/config';
 
@@ -26,6 +26,25 @@ describe('loadOldPaths', () => {
   test('takes the pathname of each listed URL or path, deduplicated', async () => {
     const paths = await loadOldPaths(['https://old.example.com/a/?q=1', '/b', '/a/'], root, noop);
     expect(paths).toEqual(['/a/', '/b']);
+  });
+
+  test('warns once about WordPress addresses whose query picks the page, and still checks their path', async () => {
+    const warnings: string[] = [];
+    const paths = await loadOldPaths(['https://old.test/?p=12', '/?page_id=3', '/shop/?orderby=x&cat=5', '/?p=12', '/about/'], root, (m) => warnings.push(m));
+    expect(paths).toEqual(['/', '/shop/', '/about/']);
+    expect(warnings).toEqual([expect.stringMatching(/only the path of 3 old URLs .*\/\?p=12.*npx astrosuite-seo check .*--old-urls/)]);
+  });
+
+  test('does not warn about a query that leaves the page the same', async () => {
+    const warnings: string[] = [];
+    await loadOldPaths(['/?utm_source=mail', '/a/?ref=p', '/b/?top=1', '/c/#?p=1'], root, (m) => warnings.push(m));
+    expect(warnings).toEqual([]);
+  });
+
+  test('does not warn when the query is kept, as in the live check', async () => {
+    const warnings: string[] = [];
+    expect(await loadOldUrls(['/?p=12'], root, (m) => warnings.push(m), { isQueryKept: true })).toEqual([{ path: '/?p=12' }]);
+    expect(warnings).toEqual([]);
   });
 
   test('reads a text file with one URL per line and # comments', async () => {
