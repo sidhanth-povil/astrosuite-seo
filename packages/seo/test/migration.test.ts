@@ -270,6 +270,6 @@ describe('runBuildChecks with migration', () => {
     const project = { root, publicDir: join(root, 'public'), redirects: ['/old'] };
     const { lines, logger } = capture();
     await runBuildChecks(resolveConfig(options(true), {}, {}), pathToFileURL(`${dist}/`), '/', logger, project);
-    expect(lines).toEqual(['Migration guard: all 2 old URLs are covered.']);
+    expect(lines).toEqual(['Migration guard: all 2 old URL paths are covered.']);
   });
 });
