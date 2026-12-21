@@ -4,7 +4,7 @@ import { findLandings, type Landings, type LandingSite } from './landing.js';
 import { pathInsideRoot } from './paths.js';
 import { matchRules, type RedirectRule } from './match-worker.js';
 import { astroRedirectPattern, hasUnreadNetlifyRules, hasUnreadVercelRules, parseNetlifyToml, parseRedirectsFile, parseVercelJson } from './redirects.js';
-import { hostInputs, isBuilt, siteInputs, type OldUrl } from './url-forms.js';
+import { hostInputs, isBuilt, PAGE_QUERY, siteInputs, type OldUrl } from './url-forms.js';
 import type { OldUrls } from './score.js';
 
 /** Old URLs (or a project file listing them) that must still resolve after the move to Astro. */
@@ -145,9 +145,6 @@ function toOldUrl(entry: string, isQueryKept: boolean): OldUrl {
   const path = isQueryKept ? `${url.pathname}${url.search}` : url.pathname;
   return REMOTE.test(trimmed) && url.host ? { host: url.host, path } : { path };
 }
-
-/** WordPress query parameters that pick the page: `/?p=12` is a post, not the homepage. */
-const PAGE_QUERY = /[?&](?:p|page_id|attachment_id|cat|tag|author|feed)=/;
 
 /** A build has no pages per query, so `/?p=12` passes as the homepage: say so, and name the check that can tell. */
 function warnOfPageQueries(entries: readonly string[], warn: Warn): void {

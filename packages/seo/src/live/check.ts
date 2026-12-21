@@ -1,5 +1,5 @@
 import { isIP } from 'node:net';
-import type { OldUrl } from '../build/url-forms.js';
+import { PAGE_QUERY, type OldUrl } from '../build/url-forms.js';
 import { isSameSite, MAX_UNKNOWN_IN_A_ROW, type Client, type HiddenBy, type Visit } from './client.js';
 import { isBlocked, NO_ROBOTS, parseRobotsTxt, type RobotsTxt } from './robots.js';
 import { onSite, readSitemap } from './sitemap.js';
@@ -226,6 +226,8 @@ async function checkOldUrls(oldUrls: readonly OldUrl[], site: Site, client: Clie
   const { visits, unknown, isIncomplete } = visited(await client.visitAll(starts), origin);
   const path = (visit: Visit) => short(visit.start, origin);
   const atHome = visits.filter((visit) => isOk(visit) && isHome(visit.url, site) && ![site.home.url, `${origin}/`].includes(visit.start));
+  // A few ordinary old URLs can be right to end there, but `/?p=12` was a page of its own, so it is lost.
+  const lostAtHome = atHome.length > MAX_HOMEPAGE_LANDINGS ? atHome : atHome.filter((visit) => PAGE_QUERY.test(visit.start));
   const temporary = visits.filter((visit) => temporaryStatus(visit, origin) !== undefined && visit.kind !== 'unknown');
   const blocked = isHomeBlocked ? [] : visits.filter((visit) => visit.hops > 0 && isBlocked(robots, visit.start));
   const elsewhere = visits.filter((visit) => visit.kind === 'elsewhere');
@@ -239,8 +241,8 @@ async function checkOldUrls(oldUrls: readonly OldUrl[], site: Site, client: Clie
       return problem ? [`${path(visit)} ${problem}`] : [];
     }),
     warnings: [
-      ...(atHome.length > MAX_HOMEPAGE_LANDINGS
-        ? [`${atHome.length} old URLs lead to the homepage, which Google may treat as missing pages: ${examples(atHome.map(path))}`]
+      ...(lostAtHome.length > 0
+        ? [`${count(lostAtHome.length, 'old URL leads', 'old URLs lead')} to the homepage, which Google may treat as ${lostAtHome.length === 1 ? 'a missing page' : 'missing pages'}: ${examples(lostAtHome.map(path))}`]
         : []),
       ...(temporary.length > 0
         ? [`${count(temporary.length, 'old URL redirects', 'old URLs redirect')} as a temporary move (302, 303 or 307); use 301 or 308: ${examples(temporary.map(path))}`]

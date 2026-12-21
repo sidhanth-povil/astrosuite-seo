@@ -7,6 +7,9 @@ export interface OldUrl {
   path: string;
 }
 
+/** WordPress query parameters that pick the page: `/?p=12` is a post, not the homepage. */
+export const PAGE_QUERY = /[?&](?:p|page_id|attachment_id|cat|tag|author|feed)=/;
+
 export const safeDecode = (path: string): string => {
   try {
     return decodeURI(path);
