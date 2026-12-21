@@ -48,6 +48,8 @@ export interface MigrationResult extends Landings {
 
 type Warn = (message: string) => void;
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 const MAX_INDEX_DEPTH = 5;
 const REMOTE = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
 
@@ -144,10 +146,21 @@ function toOldUrl(entry: string, isQueryKept: boolean): OldUrl {
   return REMOTE.test(trimmed) && url.host ? { host: url.host, path } : { path };
 }
 
+/** WordPress query parameters that pick the page: `/?p=12` is a post, not the homepage. */
+const PAGE_QUERY = /[?&](?:p|page_id|attachment_id|cat|tag|author|feed)=/;
+
+/** A build has no pages per query, so `/?p=12` passes as the homepage: say so, and name the check that can tell. */
+function warnOfPageQueries(entries: readonly string[], warn: Warn): void {
+  const paths = [...new Set(entries.map((entry) => toOldUrl(entry, true).path))].filter((path) => PAGE_QUERY.test(path));
+  if (!paths.length) return;
+  warn(`Migration guard checked only the path of ${plural(paths.length, 'old URL')} where the query picks the page, such as ${paths[0]}. To check the full address, run this after a deploy: npx astrosuite-seo check <site> --old-urls <file>`);
+}
+
 /** The unique old URLs: a list, or a sitemap / text file path relative to the project root. A build has no pages per query, so it is dropped unless asked for. */
 export async function loadOldUrls(urls: string[] | string, root: string, warn: Warn, { isQueryKept = false } = {}): Promise<OldUrl[]> {
   const realRoot = Array.isArray(urls) ? root : await realpath(root);
   const entries = Array.isArray(urls) ? urls : await readUrlFile(realRoot, resolve(realRoot, urls), urls, warn, new Set());
+  if (!isQueryKept) warnOfPageQueries(entries, warn);
   const unique = new Map(entries.map((entry) => toOldUrl(entry, isQueryKept)).map((u) => [`${u.host ?? ''}${u.path}`, u]));
   return [...unique.values()];
 }
