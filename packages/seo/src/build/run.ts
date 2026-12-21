@@ -137,7 +137,7 @@ async function migrationGuard(
     logger.warn(`Migration guard found no old URLs in ${where}, so nothing was checked.`);
     return { problems: [], failure: fails ? `Migration guard: no old URLs found in ${where}` : undefined };
   }
-  if (!missing.length && !dead.length) logger.info(`Migration guard: all ${plural(paths.total, 'old URL')} are covered.`);
+  if (!missing.length && !dead.length) logger.info(`Migration guard: ${paths.total === 1 ? 'the old URL path is' : `all ${paths.total} old URL paths are`} covered.`);
   const prefix = base.replace(/\/$/, '');
   const found = suggestPages([...missing, ...dead.map((d) => d.path)], pages);
   const suggestions = new Map([...found].map(([from, to]) => [from, `${prefix}${project.trailingSlash === 'never' ? withoutSlash(to) : to}`]));

@@ -216,6 +216,24 @@ function doubt({ missing, isMissingVaried }: Site, visits: readonly Visit[]): st
   return `for an address that does not exist, ${missing.reason}, so ${meaning}`;
 }
 
+/**
+ * Pages that are the same without their query, so `/blog/?p=12` now shows `/blog/` and not the old post. An address
+ * without its query that could not be visited is listed in `unknown`, so the page it was for does not pass unseen.
+ */
+async function ignoredQueries(pages: readonly Page[], site: Site, client: Client): Promise<{ ignored: Page[]; unknown: string[]; isIncomplete: boolean }> {
+  const asked = pages.filter((page) => PAGE_QUERY.test(page.start) && page.fingerprint !== undefined);
+  const bare = (page: Page) => page.start.replace(/\?.*$/, '');
+  const starts = [...new Set(asked.map(bare))];
+  const all = await client.visitAll(starts);
+  const { unknown, isIncomplete } = visited(all, site.origin);
+  const plain = new Map(starts.map((start, i) => [start, all[i]]));
+  const ignored = asked.filter((page) => {
+    const visit = plain.get(bare(page));
+    return visit !== undefined && isOk(visit) && visit.fingerprint === page.fingerprint;
+  });
+  return { ignored, unknown, isIncomplete };
+}
+
 async function checkOldUrls(oldUrls: readonly OldUrl[], site: Site, client: Client): Promise<Section> {
   const { origin, robots, isHomeBlocked } = site;
   // A line such as "Note: old pages" has no path, and would become part of the host name.
@@ -228,6 +246,8 @@ async function checkOldUrls(oldUrls: readonly OldUrl[], site: Site, client: Clie
   const atHome = visits.filter((visit) => isOk(visit) && isHome(visit.url, site) && ![site.home.url, `${origin}/`].includes(visit.start));
   // A few ordinary old URLs can be right to end there, but `/?p=12` was a page of its own, so it is lost.
   const lostAtHome = atHome.length > MAX_HOMEPAGE_LANDINGS ? atHome : atHome.filter((visit) => PAGE_QUERY.test(visit.start));
+  const queries = await ignoredQueries(visits.filter(isOk).filter((visit) => !isHome(visit.url, site) && !isNotFoundPage(visit, site)), site, client);
+  const { ignored } = queries;
   const temporary = visits.filter((visit) => temporaryStatus(visit, origin) !== undefined && visit.kind !== 'unknown');
   const blocked = isHomeBlocked ? [] : visits.filter((visit) => visit.hops > 0 && isBlocked(robots, visit.start));
   const elsewhere = visits.filter((visit) => visit.kind === 'elsewhere');
@@ -244,6 +264,9 @@ async function checkOldUrls(oldUrls: readonly OldUrl[], site: Site, client: Clie
       ...(lostAtHome.length > 0
         ? [`${count(lostAtHome.length, 'old URL leads', 'old URLs lead')} to the homepage, which Google may treat as ${lostAtHome.length === 1 ? 'a missing page' : 'missing pages'}: ${examples(lostAtHome.map(path))}`]
         : []),
+      ...(ignored.length > 0
+        ? [`${count(ignored.length, 'old URL shows', 'old URLs show')} the same page as without the query, so the old ${ignored.length === 1 ? 'page' : 'pages'} may be lost: ${examples(ignored.map(path))}`]
+        : []),
       ...(temporary.length > 0
         ? [`${count(temporary.length, 'old URL redirects', 'old URLs redirect')} as a temporary move (302, 303 or 307); use 301 or 308: ${examples(temporary.map(path))}`]
         : []),
@@ -253,13 +276,14 @@ async function checkOldUrls(oldUrls: readonly OldUrl[], site: Site, client: Clie
     ],
     unknown: [
       ...unknown,
+      ...queries.unknown,
       ...(elsewhere.length > 0
         ? [`${count(elsewhere.length, 'old URL leads', 'old URLs lead')} to another site: ${examples(elsewhere.map((visit) => `${path(visit)} to ${visit.kind === 'elsewhere' ? visit.url : ''}`))}`]
         : []),
       ...(unreadable > 0 ? [`${count(unreadable, 'line')} of the list ${unreadable === 1 ? 'is' : 'are'} not a web address`] : []),
       ...(uncertain ? [uncertain] : []),
     ],
-    isIncomplete: isIncomplete || uncertain !== undefined || elsewhere.length === visits.length || unreadable * 2 >= oldUrls.length,
+    isIncomplete: isIncomplete || queries.isIncomplete || uncertain !== undefined || elsewhere.length === visits.length || unreadable * 2 >= oldUrls.length,
   };
 }
 

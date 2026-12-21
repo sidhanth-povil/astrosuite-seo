@@ -366,7 +366,7 @@ describe('astrosuite-seo integration', () => {
     test('a sitemap index with a local child: all covered, remote child skipped, one-line summary', async () => {
       const { output, error } = await buildMigration('sitemap', { urls: 'old/sitemap-index.xml', failOnMissing: true }, { '/old-news': '/' });
       expect(error).toBeUndefined();
-      expect(output).toContain('Migration guard: all 3 old URLs are covered.');
+      expect(output).toContain('Migration guard: all 3 old URL paths are covered.');
       expect(output).toContain('skipped the remote sitemap https://old.example.com/remote-sitemap.xml');
     }, 60_000);
 

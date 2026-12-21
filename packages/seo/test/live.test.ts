@@ -243,6 +243,32 @@ describe('old URLs', () => {
     expect(output).not.toContain('to the homepage');
   });
 
+  test('warns when an old URL in a folder shows the same page as without its query', async () => {
+    const { code, output, site } = await problems({ '/blog/': html('Blog'), '/blog/?p=12': html('Blog'), '/blog/?cat=3': html('Blog') }, '/blog/?p=12', '/blog/?cat=3');
+    expect(output).toContain('! 2 old URLs show the same page as without the query, so the old pages may be lost: /blog/?p=12, /blog/?cat=3');
+    expect(site.requests.filter((path) => path === '/blog/')).toHaveLength(1);
+    expect(code).toBe(0);
+  });
+
+  test('says so when the address without the query could not be checked', async () => {
+    const { code, output } = await problems({ '/blog/': { status: 503 }, '/blog/?p=12': html('Blog') }, '/blog/?p=12', '/about/');
+    expect(output).toContain('? Not checked: /blog/: temporarily unavailable (503)');
+    expect(code).toBe(2);
+  });
+
+  test('a query that still leads to its own page is fine', async () => {
+    const routes = { '/blog/': html('Blog'), '/blog/?p=1': to('/about/'), '/blog/?p=2': html('A post'), '/blog/?utm_source=mail': html('Blog') };
+    const { output } = await problems(routes, '/blog/?p=1', '/blog/?p=2', '/blog/?utm_source=mail');
+    expect(output).not.toContain('without the query');
+  });
+
+  test('a missing or homepage old URL with a query is reported once', async () => {
+    const { output } = await problems({ '/?p=12': html('Home', '<title>Home</title>'), '/gone/?p=1': NOT_FOUND }, '/?p=12', '/gone/?p=1');
+    expect(output).toContain('✗ /gone/?p=1 answers 404');
+    expect(output).toContain('1 old URL leads to the homepage');
+    expect(output).not.toContain('without the query');
+  });
+
   test('does not pass when every old URL leads to another site', async () => {
     const { code, output } = await problems({ '/a/': to('https://exmaple.test/a/'), '/b/': to('https://exmaple.test/b/') }, '/a/', '/b/');
     expect(output).toContain('2 old URLs lead to another site: /a/ to https://exmaple.test/a/, /b/ to https://exmaple.test/b/');

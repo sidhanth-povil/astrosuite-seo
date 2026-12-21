@@ -231,7 +231,7 @@ describe('a build', () => {
     expect(json.problems.map((p: { rule: string }) => p.rule)).toEqual(expect.arrayContaining(['migration-uncovered', 'migration-target']));
     expect(json.oldUrls).toEqual({ total: 3, covered: 1 });
     const all = await build({ migration: { urls: urls.slice(0, 2) } }, {});
-    expect(all.log).toContain('Migration guard: all 1 old URL are covered.');
+    expect(all.log).toContain('Migration guard: the old URL path is covered.');
   });
 
   test('refuses an HTML report that would be deployed or lies outside the project', async () => {

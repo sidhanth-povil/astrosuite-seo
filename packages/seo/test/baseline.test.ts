@@ -251,7 +251,7 @@ test('known uncovered old URLs do not claim that all old URLs are covered (TG-BL
   const { result, info } = await run(root, { baseline: {}, audit: false, linkCheck: false, migration: { urls: ['/old/'], failOnMissing: true } });
   await expect(result).resolves.toBeDefined();
   expect(info).toContain('1 known issue from seo-baseline.json');
-  expect(info.some((m) => /are covered/.test(m))).toBe(false);
+  expect(info.some((m) => /(?:is|are) covered/.test(m))).toBe(false);
 });
 
 test('the baseline option defaults to off and rejects bad values', () => {

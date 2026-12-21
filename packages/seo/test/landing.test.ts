@@ -349,7 +349,7 @@ describe('runBuildChecks', () => {
   test('up to three redirects to the homepage are fine; more give one warning and never fail', async () => {
     await put('public/_redirects', '/a /\n/b /\n/c /\n/d /\n/e /\n');
     const few = await run({ urls: ['/a', '/b', '/c'], failOnMissing: true });
-    expect(few).toMatchObject({ error: undefined, lines: ['Migration guard: all 3 old URLs are covered.'] });
+    expect(few).toMatchObject({ error: undefined, lines: ['Migration guard: all 3 old URL paths are covered.'] });
     const many = await run({ urls: ['/a', '/b', '/c', '/d', '/e'], failOnMissing: true });
     expect(many.error).toBeUndefined();
     expect(many.lines).toContain('5 old URLs redirect to the homepage, which Google may treat as missing pages: /a, /b, /c and 2 more');
