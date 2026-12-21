@@ -227,6 +227,22 @@ describe('old URLs', () => {
     expect(output).toContain('! 4 old URLs lead to the homepage, which Google may treat as missing pages: /?p=1, /?p=2, /?p=4 and 1 more');
   });
 
+  test('one old URL whose query picked its page is enough to warn when it shows the homepage', async () => {
+    const { code, output } = await problems({ '*': html('Home') }, '/?p=12', '/about/');
+    expect(output).toContain('! 1 old URL leads to the homepage, which Google may treat as a missing page: /?p=12');
+    expect(code).toBe(0);
+  });
+
+  test('names only the old URLs with a page query when few lead to the homepage', async () => {
+    const { output } = await problems({ '/1/': to('/'), '/?utm_source=mail': html('Home'), '/?cat=3': html('Home'), '/?page_id=4': to('/about/') }, '/1/', '/?utm_source=mail', '/?cat=3', '/?page_id=4');
+    expect(output).toContain('! 1 old URL leads to the homepage, which Google may treat as a missing page: /?cat=3');
+  });
+
+  test('up to three ordinary old URLs may lead to the homepage', async () => {
+    const { output } = await problems({ '/1/': to('/'), '/2/': to('/'), '/?utm_source=mail': html('Home') }, '/1/', '/2/', '/?utm_source=mail');
+    expect(output).not.toContain('to the homepage');
+  });
+
   test('does not pass when every old URL leads to another site', async () => {
     const { code, output } = await problems({ '/a/': to('https://exmaple.test/a/'), '/b/': to('https://exmaple.test/b/') }, '/a/', '/b/');
     expect(output).toContain('2 old URLs lead to another site: /a/ to https://exmaple.test/a/, /b/ to https://exmaple.test/b/');
